@@ -1,0 +1,126 @@
+# Available on master after merge and after the owner configures the release environment.
+name: SportSpot - signed Release APK (master only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-release:
+    name: Build and verify signed Release APK
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: release
+
+    defaults:
+      run:
+        working-directory: android
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Set up Gradle without remote caching
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+
+      - name: Build signed Release APK
+        env:
+          SPORTSPOT_RELEASE_KEYSTORE_BASE64: ${{ secrets.SPORTSPOT_RELEASE_KEYSTORE_BASE64 }}
+          SPORTSPOT_RELEASE_STORE_PASSWORD: ${{ secrets.SPORTSPOT_RELEASE_STORE_PASSWORD }}
+          SPORTSPOT_RELEASE_KEY_ALIAS: ${{ secrets.SPORTSPOT_RELEASE_KEY_ALIAS }}
+          SPORTSPOT_RELEASE_KEY_PASSWORD: ${{ secrets.SPORTSPOT_RELEASE_KEY_PASSWORD }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          required=(
+            SPORTSPOT_RELEASE_KEYSTORE_BASE64
+            SPORTSPOT_RELEASE_STORE_PASSWORD
+            SPORTSPOT_RELEASE_KEY_ALIAS
+            SPORTSPOT_RELEASE_KEY_PASSWORD
+            SUPABASE_PUBLISHABLE_KEY
+          )
+          for name in "${required[@]}"; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing $name"
+              exit 1
+            fi
+          done
+
+          umask 077
+          signing_dir="$(mktemp -d "$RUNNER_TEMP/sportspot-signing.XXXXXX")"
+          trap 'rm -f -- "$signing_dir/release.jks" "$signing_dir/gradle.log"; rmdir -- "$signing_dir"' EXIT
+          export SPORTSPOT_RELEASE_STORE_FILE="$signing_dir/release.jks"
+
+          if ! printf '%s' "$SPORTSPOT_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$SPORTSPOT_RELEASE_STORE_FILE" ||
+             [[ ! -s "$SPORTSPOT_RELEASE_STORE_FILE" ]]; then
+            echo "::error::SPORTSPOT_RELEASE_KEYSTORE_BASE64 does not contain a non-empty Base64-encoded keystore"
+            exit 1
+          fi
+          unset SPORTSPOT_RELEASE_KEYSTORE_BASE64
+
+          chmod +x gradlew
+          # Gradle and the signing tools may include a private path in exception messages.
+          if ! ./gradlew :app:assembleRelease --no-daemon --no-build-cache --no-configuration-cache > "$signing_dir/gradle.log" 2>&1; then
+            echo "::error::Signed Release build failed. Run the local build described in android/RELEASE.md to diagnose it."
+            exit 1
+          fi
+
+      - name: Verify signature and APK metadata
+        run: |
+          apk="app/build/outputs/apk/release/app-release.apk"
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK path is missing}}"
+          tools="$(find "$sdk_root/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+
+          signing="$("$tools/apksigner" verify --verbose --print-certs "$apk")"
+          grep -Eq '^Verified using v2 scheme .*: true$' <<< "$signing"
+          grep -Fxq 'Number of signers: 1' <<< "$signing"
+          if grep -Eiq '^Signer #1 certificate DN: .*CN=Android Debug([, ]|$)' <<< "$signing"; then
+            echo "::error::APK is signed with an Android Debug certificate"
+            exit 1
+          fi
+          fingerprint="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$signing")"
+          [[ "$fingerprint" =~ ^[0-9a-fA-F]{64}$ ]]
+
+          badging="$("$tools/aapt2" dump badging "$apk")"
+          grep -Fq "package: name='com.mirawuse.sportspot' versionCode='9' versionName='0.9.0'" <<< "$badging"
+          if grep -Eq '^application-debuggable([[:space:]]|$)' <<< "$badging"; then
+            echo "::error::Release APK must not be debuggable"
+            exit 1
+          fi
+
+          echo "Verified com.mirawuse.sportspot 0.9.0 (9) with APK Signature Scheme v2"
+          echo "Signing certificate SHA-256: $fingerprint" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Generate SHA-256 checksum
+        run: |
+          output="app/build/release-artifact"
+          mkdir -p "$output"
+          cp app/build/outputs/apk/release/app-release.apk "$output/SportSpot-v0.9.0.apk"
+          cd "$output"
+          sha256sum SportSpot-v0.9.0.apk > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+
+      - name: Upload verified APK and checksum
+        uses: actions/upload-artifact@v7
+        with:
+          name: sportspot-v0.9-mvp-release-apk
+          path: |
+            android/app/build/release-artifact/SportSpot-v0.9.0.apk
+            android/app/build/release-artifact/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
