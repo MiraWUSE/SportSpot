@@ -76,7 +76,7 @@ jobs:
           chmod +x gradlew
           # Gradle and the signing tools may include a private path in exception messages.
           if ! ./gradlew :app:assembleRelease --no-daemon --no-build-cache --no-configuration-cache > "$signing_dir/gradle.log" 2>&1; then
-            echo "::error::Signed Release build failed. Run the local build described in android/RELEASE.md to diagnose it."
+            echo "::error::Signed Release APK build failed. Check the release signing settings and run :app:assembleRelease locally to diagnose the failure."
             exit 1
           fi
 
