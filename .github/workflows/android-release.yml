@@ -82,29 +82,64 @@ jobs:
 
       - name: Verify signature and APK metadata
         run: |
+          fail() {
+            echo "::error::$1"
+            exit 1
+          }
+
           apk="app/build/outputs/apk/release/app-release.apk"
-          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK path is missing}}"
-          tools="$(find "$sdk_root/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          [[ -s "$apk" ]] || fail "Signed Release APK is missing or empty."
 
-          signing="$("$tools/apksigner" verify --verbose --print-certs "$apk")"
-          grep -Eq '^Verified using v2 scheme .*: true$' <<< "$signing"
-          grep -Fxq 'Number of signers: 1' <<< "$signing"
-          if grep -Eiq '^Signer #1 certificate DN: .*CN=Android Debug([, ]|$)' <<< "$signing"; then
-            echo "::error::APK is signed with an Android Debug certificate"
-            exit 1
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          [[ -n "$sdk_root" && -d "$sdk_root/build-tools" ]] || fail "Android SDK Build Tools directory is missing."
+          tools="$(find "$sdk_root/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)" ||
+            fail "Could not locate Android SDK Build Tools."
+          [[ -n "$tools" ]] || fail "No Android SDK Build Tools version is installed."
+          [[ -x "$tools/apksigner" ]] || fail "apksigner is unavailable in the selected Android Build Tools."
+          [[ -x "$tools/aapt2" ]] || fail "aapt2 is unavailable in the selected Android Build Tools."
+          echo "Using Android Build Tools $(basename "$tools")"
+
+          if ! signing="$("$tools/apksigner" verify --verbose --print-certs "$apk")"; then
+            fail "apksigner could not verify the Release APK signature."
           fi
-          fingerprint="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$signing")"
-          [[ "$fingerprint" =~ ^[0-9a-fA-F]{64}$ ]]
+          signing="${signing//$'\r'/}"
+          grep -Eq '^Verified using v2 scheme .*:[[:space:]]*true[[:space:]]*$' <<< "$signing" ||
+            fail "Release APK is missing a verified APK Signature Scheme v2 signature."
+          grep -Eq '^Number of signers:[[:space:]]*1[[:space:]]*$' <<< "$signing" ||
+            fail "Expected exactly one APK signer."
 
-          badging="$("$tools/aapt2" dump badging "$apk")"
-          grep -Fq "package: name='com.mirawuse.sportspot' versionCode='9' versionName='0.9.0'" <<< "$badging"
+          # Build Tools 37 labels certificate fields by scheme. Older tools use Signer #1.
+          certificate='(Signer #1 certificate|V2 Signer: certificate)'
+          subject="$(sed -En "s/^$certificate DN:[[:space:]]*([^[:space:]].*)$/\2/p" <<< "$signing")"
+          [[ -n "$subject" && "$subject" != *$'\n'* ]] ||
+            fail "Could not read a unique signer certificate subject from apksigner."
+          if grep -Eiq '(^|,[[:space:]]*)CN[[:space:]]*=[[:space:]]*Android Debug([,[:space:]]|$)' <<< "$subject"; then
+            fail "Release APK is signed with an Android Debug certificate."
+          fi
+          fingerprint="$(sed -En "s/^$certificate SHA-256 digest:[[:space:]]*([[:xdigit:]]{64})[[:space:]]*$/\2/p" <<< "$signing")"
+          [[ "$fingerprint" =~ ^[0-9a-fA-F]{64}$ ]] ||
+            fail "Could not read a unique SHA-256 signer certificate digest from apksigner."
+
+          if ! badging="$("$tools/aapt2" dump badging "$apk")"; then
+            fail "aapt2 could not read Release APK metadata."
+          fi
+          badging="${badging//$'\r'/}"
+          package="$(sed -n '/^package:[[:space:]]/p' <<< "$badging")"
+          [[ -n "$package" && "$package" != *$'\n'* ]] ||
+            fail "Could not read a unique package declaration from aapt2."
+          grep -Eq "[[:space:]]name='com[.]mirawuse[.]sportspot'([[:space:]]|$)" <<< "$package" ||
+            fail "Unexpected Release APK application ID. Expected com.mirawuse.sportspot."
+          grep -Eq "[[:space:]]versionCode='9'([[:space:]]|$)" <<< "$package" ||
+            fail "Unexpected Release APK versionCode. Expected 9."
+          grep -Eq "[[:space:]]versionName='0[.]9[.]0'([[:space:]]|$)" <<< "$package" ||
+            fail "Unexpected Release APK versionName. Expected 0.9.0."
           if grep -Eq '^application-debuggable([[:space:]]|$)' <<< "$badging"; then
-            echo "::error::Release APK must not be debuggable"
-            exit 1
+            fail "Release APK is debuggable."
           fi
 
           echo "Verified com.mirawuse.sportspot 0.9.0 (9) with APK Signature Scheme v2"
-          echo "Signing certificate SHA-256: $fingerprint" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Signing certificate SHA-256: $fingerprint" | tee -a "$GITHUB_STEP_SUMMARY" ||
+            fail "Could not write the public certificate fingerprint to the job summary."
 
       - name: Generate SHA-256 checksum
         run: |
