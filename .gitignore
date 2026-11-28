@@ -1,0 +1,11 @@
+# Android release signing material
+*.jks
+*.keystore
+*.jceks
+*.p12
+*.pfx
+*.pkcs12
+keystore.properties
+signing.properties
+release-signing.properties
+.env.release
