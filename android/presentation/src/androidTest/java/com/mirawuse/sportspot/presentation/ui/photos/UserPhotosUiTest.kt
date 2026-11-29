@@ -89,7 +89,9 @@ import com.mirawuse.sportspot.domain.model.user.UserProfile
 import com.mirawuse.sportspot.domain.model.user.UserRole
 import com.mirawuse.sportspot.domain.repository.AuthRepository
 import com.mirawuse.sportspot.domain.repository.UserPhotoRepository
+import com.mirawuse.sportspot.domain.result.DomainError
 import com.mirawuse.sportspot.domain.result.DomainResult
+import com.mirawuse.sportspot.domain.result.NetworkIssue
 import com.mirawuse.sportspot.presentation.R
 import com.mirawuse.sportspot.presentation.ui.components.labelRes
 import com.mirawuse.sportspot.presentation.ui.details.SpotDetailsScreen
@@ -250,6 +252,7 @@ class UserPhotosUiTest {
     @Test
     fun moderationRetainsItsTabAndDistinguishesLoadingErrorAndEmpty() {
         val moderator = profile(alice, UserRole.MODERATOR)
+        val restoring = mutableStateOf(false)
         val response = CompletableDeferred<Unit>()
         val photos = FakePhotos(null)
         photos.readQueue = {
@@ -266,7 +269,7 @@ class UserPhotosUiTest {
                 val queue = model.moderationFor(alice)
                 ModerationScreen(
                     auth = moderator,
-                    restoring = false,
+                    restoring = restoring.value,
                     pending = DomainResult.Success(emptyList()),
                     busy = false,
                     actionError = null,
@@ -300,6 +303,12 @@ class UserPhotosUiTest {
         compose.onNodeWithText(label(R.string.home_retry)).performClick()
         emptyPhotos.assertIsDisplayed()
         compose.onAllNodesWithText(count).assertCountEquals(2)
+
+        compose.runOnIdle { restoring.value = true }
+        photosTab.assertDoesNotExist()
+        compose.runOnIdle { restoring.value = false }
+        photosTab.assertIsSelected()
+        emptyPhotos.assertIsDisplayed()
 
         restoration.emulateSavedInstanceStateRestore()
         photosTab.assertIsSelected()
@@ -343,6 +352,10 @@ class UserPhotosUiTest {
         val empty = compose.onNodeWithText(label(R.string.proposals_empty))
         val reason = compose.activity.getString(R.string.proposals_reason, proposal.rejectReason)
         compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertIsDisplayed()
+        empty.assertDoesNotExist()
+        compose.runOnIdle { state.value = DomainResult.Failure(DomainError.Network(NetworkIssue.SERVER)) }
+        compose.onNodeWithText(label(R.string.network_server)).assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.home_retry)).assertIsDisplayed()
         empty.assertDoesNotExist()
         compose.runOnIdle { state.value = DomainResult.Success(emptyList()) }
         empty.assertIsDisplayed()
@@ -714,6 +727,7 @@ class UserPhotosUiTest {
     }
 
     private fun tapProposalMap() {
+        val previous = displayedProposalPointOrNull()
         onView(isAssignableFrom(MapView::class.java)).perform(
             GeneralClickAction(
                 Tap.SINGLE,
@@ -727,16 +741,22 @@ class UserPhotosUiTest {
                 MotionEvent.BUTTON_PRIMARY,
             ),
         )
+        // MapLibre posts map clicks after Espresso's touch action has returned.
+        compose.waitUntil(5_000) { displayedProposalPointOrNull()?.let { it != previous } == true }
     }
 
-    private fun displayedProposalPoint(): ProposalCoordinates {
+    private fun displayedProposalPoint(): ProposalCoordinates = checkNotNull(displayedProposalPointOrNull())
+
+    private fun displayedProposalPointOrNull(): ProposalCoordinates? {
         val text =
             compose
-                .onNodeWithText("Широта:", substring = true)
-                .fetchSemanticsNode()
-                .config[SemanticsProperties.Text]
-                .single()
-                .text
+                .onAllNodesWithText("Широта:", substring = true)
+                .fetchSemanticsNodes()
+                .singleOrNull()
+                ?.config
+                ?.get(SemanticsProperties.Text)
+                ?.single()
+                ?.text ?: return null
         val (latitude, longitude) = text.lines().map { it.substringAfter(": ") }
         return ProposalCoordinates(latitude, longitude)
     }

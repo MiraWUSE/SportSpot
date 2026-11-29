@@ -63,10 +63,13 @@ internal fun ModerationScreen(
     photoQueue: @Composable () -> Unit,
     proposalPhotos: @Composable (SpotProposal) -> Unit = {},
 ) {
-    val account = (auth as? AuthState.Authenticated)?.profile?.id
+    val canModerate = AuthorizationPolicy.moderatorError(auth) == null
+    val account = (auth as? AuthState.Authenticated)?.profile?.id?.takeIf { canModerate }
+    var photosSelected by key(account) { rememberSaveable { mutableStateOf(false) } }
+    val tabs = key(account) { rememberSaveableStateHolder() }
     FormScreen(stringResource(R.string.moderation_title), onBack, scrollable = false) {
         val contentWidth = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 680.dp).fillMaxWidth()
-        if (restoring || AuthorizationPolicy.moderatorError(auth) != null) {
+        if (restoring || !canModerate) {
             Column(contentWidth.verticalScroll(rememberScrollState()).padding(SportSpotSpacing.lg)) {
                 if (restoring) {
                     SpotSearchLoading()
@@ -76,8 +79,6 @@ internal fun ModerationScreen(
             }
         } else {
             key(account) {
-                var photosSelected by rememberSaveable { mutableStateOf(false) }
-                val tabs = rememberSaveableStateHolder()
                 PrimaryTabRow(
                     selectedTabIndex = if (photosSelected) 1 else 0,
                     modifier = contentWidth.padding(horizontal = SportSpotSpacing.md),

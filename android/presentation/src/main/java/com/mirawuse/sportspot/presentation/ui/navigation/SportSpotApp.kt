@@ -165,7 +165,7 @@ fun SportSpotApp() {
     val reviews: ReviewsViewModel = hiltViewModel()
     val proposals: ProposalsViewModel = hiltViewModel()
     val accountId = (authState as? AuthState.Authenticated)?.profile?.id
-    val moderatorId = accountId.takeIf { AuthorizationPolicy.moderatorError(authState) == null && !authViewModel.restoring }
+    val moderatorId = accountId.takeIf { AuthorizationPolicy.moderatorError(authState) == null }
     val favoriteState = favorites.state.visibleFor(authState)
     val favoriteList = (favoriteState as? FavoritesUiState.Content)?.list?.items.orEmpty()
     val savedIds = favoriteList.mapTo(mutableSetOf()) { it.spotId }
@@ -345,7 +345,14 @@ fun SportSpotApp() {
                     onMyProposals = { navController.navigate(MY_PROPOSALS_ROUTE) },
                     onMyReviews = { navController.navigate(MY_REVIEWS_ROUTE) },
                     onEditProfile = { accountId?.let { navController.navigate(EditProfileRoute(it)) } },
-                    onModeration = moderatorId?.let { { navController.navigate(MODERATION_ROUTE) } },
+                    onModeration =
+                        moderatorId?.takeUnless { authViewModel.restoring }?.let {
+                            {
+                                navController.navigate(
+                                    MODERATION_ROUTE,
+                                )
+                            }
+                        },
                 )
             }
             composable<EditProfileRoute> { entry ->
