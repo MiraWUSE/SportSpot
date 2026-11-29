@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -29,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mirawuse.sportspot.domain.validation.FormError
 import com.mirawuse.sportspot.domain.validation.FormValidation
@@ -40,6 +42,7 @@ internal fun FormScreen(
     title: String,
     onBack: (() -> Unit)? = null,
     scrollable: Boolean = true,
+    maxContentWidth: Dp = Dp.Infinity,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -65,7 +68,13 @@ internal fun FormScreen(
         }
         if (scrollable) {
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(SportSpotSpacing.xl),
+                modifier =
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .widthIn(max = maxContentWidth)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(SportSpotSpacing.xl),
                 verticalArrangement = Arrangement.spacedBy(SportSpotSpacing.lg),
                 content = content,
             )

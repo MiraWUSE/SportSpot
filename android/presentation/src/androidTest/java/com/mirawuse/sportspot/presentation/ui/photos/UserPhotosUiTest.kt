@@ -80,6 +80,7 @@ import com.mirawuse.sportspot.domain.model.photo.PhotoStatus
 import com.mirawuse.sportspot.domain.model.photo.PhotoSubmission
 import com.mirawuse.sportspot.domain.model.photo.PhotoTarget
 import com.mirawuse.sportspot.domain.model.photo.PhotoTargetType
+import com.mirawuse.sportspot.domain.model.proposal.ProposalStatus
 import com.mirawuse.sportspot.domain.model.proposal.SpotProposal
 import com.mirawuse.sportspot.domain.model.spot.SportType
 import com.mirawuse.sportspot.domain.model.spot.Spot
@@ -95,6 +96,7 @@ import com.mirawuse.sportspot.presentation.ui.details.SpotDetailsScreen
 import com.mirawuse.sportspot.presentation.ui.home.HomeUiState
 import com.mirawuse.sportspot.presentation.ui.map.OsmMapTiles
 import com.mirawuse.sportspot.presentation.ui.moderation.ModerationScreen
+import com.mirawuse.sportspot.presentation.ui.proposal.MyProposalsScreen
 import com.mirawuse.sportspot.presentation.ui.proposal.ProposalCoordinates
 import com.mirawuse.sportspot.presentation.ui.proposal.ProposalScreen
 import com.mirawuse.sportspot.presentation.ui.theme.SportSpotTheme
@@ -303,6 +305,106 @@ class UserPhotosUiTest {
         photosTab.assertIsSelected()
         emptyPhotos.assertIsDisplayed()
         compose.runOnIdle { assertEquals(listOf(null, null), photos.queueRequests) }
+    }
+
+    @Test
+    fun proposalListKeepsLongReasonAndLoadsOnlyTheExpandedPhotoHistory() {
+        val proposal =
+            SpotProposal(
+                id,
+                alice,
+                "Теннисная площадка у городского парка",
+                SportType.TENNIS,
+                GeoPoint(56.3, 44.0),
+                status = ProposalStatus.REJECTED,
+                rejectReason = "Требуется уточнить расположение входа со стороны парка и приложить фотографию участка рядом с кортом.",
+                createdAt = "2026-11-29T08:00:00Z",
+            )
+        val photos = FakePhotos(PhotoSubmission(bob, alice, PhotoTarget.proposal(id), PhotoStatus.REJECTED, null))
+        val model = PhotosViewModel(compose.activity.applicationContext, FakeAuth(profile(alice)), photos)
+        val state = mutableStateOf<DomainResult<List<SpotProposal>>?>(null)
+        compose.setContent {
+            SportSpotTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                    Box(Modifier.width(300.dp)) {
+                        MyProposalsScreen(
+                            alice,
+                            false,
+                            state.value,
+                            {},
+                            {},
+                            { state.value = DomainResult.Success(listOf(proposal)) },
+                            model,
+                        )
+                    }
+                }
+            }
+        }
+        val empty = compose.onNodeWithText(label(R.string.proposals_empty))
+        val reason = compose.activity.getString(R.string.proposals_reason, proposal.rejectReason)
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertIsDisplayed()
+        empty.assertDoesNotExist()
+        compose.runOnIdle { state.value = DomainResult.Success(emptyList()) }
+        empty.assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.content_refresh)).performClick()
+        compose.onNodeWithText(proposal.name).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("2026-11-29", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.proposals_rejected)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(reason).performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, photos.historyReads) }
+        compose.onNodeWithText(label(R.string.photos_manage_proposal)).performScrollTo().performClick()
+        compose.onNodeWithText(label(R.string.photos_mine)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.photos_choose)).assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.photos_show_proposal_thumbnail)).assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.photos_remove_proposal)).performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, photos.historyReads) }
+        compose.onNodeWithText(label(R.string.photos_hide_proposal)).performScrollTo().performClick()
+        compose.onNodeWithText(label(R.string.photos_mine)).assertDoesNotExist()
+    }
+
+    @Test
+    fun savedProposalKeepsPendingPhotoControlsAndReusesThePreviewAsThumbnail() {
+        val target = PhotoTarget.proposal(id)
+        val sent = SpotProposal(id, alice, "Корт у парка", SportType.TENNIS, GeoPoint(56.3, 44.0))
+        val photos = FakePhotos(PhotoSubmission(bob, alice, target, PhotoStatus.PENDING, null))
+        val model = PhotosViewModel(compose.activity.applicationContext, FakeAuth(profile(alice)), photos)
+        var opened = false
+        compose.setContent {
+            SportSpotTheme(darkTheme = true) {
+                ProposalScreen(
+                    owner = alice,
+                    restoring = false,
+                    busy = model.draftFor(alice).busy,
+                    submission = DomainResult.Success(sent),
+                    onBack = {},
+                    onOpenAuth = {},
+                    onViewProposals = { opened = true },
+                    onSubmit = { _, _, _, _ -> error("Already submitted") },
+                    photoAttachments = { proposal ->
+                        PhotoEditor(alice, target.type.limit, model, PhotoTarget.proposal(checkNotNull(proposal).id))
+                    },
+                )
+            }
+        }
+        compose.onNodeWithText(label(R.string.proposal_sent)).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.proposal_number, id)).assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.profile_my_proposals)).performClick()
+        compose.runOnIdle { assertTrue(opened) }
+        compose.onNodeWithText(label(R.string.photos_choose)).performScrollTo().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText(compose.activity.getString(R.string.photos_limits, 3)).performScrollTo().assertIsDisplayed()
+        val show = compose.onNodeWithText(label(R.string.photos_show_proposal_thumbnail))
+        show.performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { assertEquals("No image requested", photos.lastPreviewOwner) }
+        show.performClick()
+        compose.waitUntil(5_000) { compose.runOnIdle { model.proposalThumbnail(alice, bob) != null } }
+        compose.onNodeWithText(label(R.string.photos_hide_proposal_thumbnail)).performScrollTo().performClick()
+        compose.onNodeWithContentDescription(label(R.string.photos_preview)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.photos_remove_proposal)).performScrollTo().performClick()
+        compose.onNodeWithText(label(R.string.photos_no_proposal_uploads)).performScrollTo().assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(listOf(bob), photos.removals)
+            assertNull(model.proposalThumbnail(alice, bob))
+        }
     }
 
     @Test
@@ -709,6 +811,7 @@ class UserPhotosUiTest {
         val queueRequests = mutableListOf<String?>()
         val decisions = mutableListOf<Triple<String, String, String?>>()
         val uploads = mutableListOf<PhotoSubmission>()
+        val removals = mutableListOf<String>()
         var galleryReads = 0
         var historyReads = 0
 
@@ -723,13 +826,15 @@ class UserPhotosUiTest {
             target: PhotoTarget,
         ): List<PhotoSubmission> {
             historyReads++
-            return (listOfNotNull(item) + uploads).filter { it.ownerId == ownerId && it.target == target }
+            return (listOfNotNull(item) + uploads).filter { it.ownerId == ownerId && it.target == target && it.id !in removals }
         }
 
         override suspend fun remove(
             ownerId: String,
             photoId: String,
-        ) = Unit
+        ) {
+            removals.add(photoId)
+        }
 
         override suspend fun gallery(target: PhotoTarget): List<String> {
             galleryReads++

@@ -1,6 +1,8 @@
 package com.mirawuse.sportspot.presentation.ui.photos
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -20,8 +22,10 @@ import com.mirawuse.sportspot.domain.repository.UserPhotoRepository
 import com.mirawuse.sportspot.domain.result.DomainError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 internal data class PhotoHistoryState(
@@ -57,6 +61,7 @@ internal class PhotosViewModel
         private var draft by mutableStateOf(PhotoDraftState())
         private var savedTarget by mutableStateOf<PhotoTarget?>(null)
         private val history = mutableStateMapOf<PhotoTarget, PhotoHistoryState>()
+        private val proposalThumbnails = mutableStateMapOf<String, Bitmap>()
         private val reads = mutableMapOf<PhotoTarget, Job>()
         private var work: Job? = null
         private var moderation by mutableStateOf(PhotoHistoryState())
@@ -76,6 +81,7 @@ internal class PhotosViewModel
                         draft = PhotoDraftState()
                         savedTarget = null
                         history.clear()
+                        proposalThumbnails.clear()
                     }
                 }
             }
@@ -105,7 +111,7 @@ internal class PhotosViewModel
                 viewModelScope.launch {
                     try {
                         val items = repository.mine(owner, target)
-                        if (current(owner)) history[target] = PhotoHistoryState(items)
+                        if (current(owner)) history[target] = PhotoHistoryState(items, loaded = true)
                     } catch (error: PhotoException) {
                         if (current(owner)) history[target] = previous.copy(loading = false, error = error.error, detail = error.detail)
                     }
@@ -174,8 +180,10 @@ internal class PhotosViewModel
                 viewModelScope.launch {
                     try {
                         for (attachment in batch) {
+                            val thumbnail = if (target.type == PhotoTargetType.PROPOSAL) decodeThumbnail(attachment.jpeg) else null
                             val added = repository.upload(owner, target, attachment)
                             if (!current(owner)) return@launch
+                            if (thumbnail != null) cacheProposalThumbnail(added.id, thumbnail)
                             val previous = historyFor(owner, target)
                             history[target] = previous.copy(items = (previous.items.filterNot { it.id == added.id }) + added)
                             draft =
@@ -206,6 +214,7 @@ internal class PhotosViewModel
                         repository.remove(owner, photo.id)
                         if (target.type == PhotoTargetType.SPOT) spotCovers.invalidate(target)
                         if (current(owner)) {
+                            proposalThumbnails.remove(photo.id)
                             val previous = historyFor(owner, target)
                             history[target] = previous.copy(items = previous.items.filterNot { it.id == photo.id })
                             reads.remove(target)?.cancel()
@@ -222,7 +231,30 @@ internal class PhotosViewModel
         suspend fun image(
             id: String,
             owner: String?,
-        ): ByteArray = repository.image(id, owner)
+            rememberProposalThumbnail: Boolean = false,
+        ): ByteArray {
+            val bytes = repository.image(id, owner)
+            if (rememberProposalThumbnail && owner != null && current(owner) && id !in proposalThumbnails) {
+                val thumbnail = decodeThumbnail(bytes)
+                if (thumbnail != null && current(owner)) cacheProposalThumbnail(id, thumbnail)
+            }
+            return bytes
+        }
+
+        fun proposalThumbnail(
+            owner: String,
+            id: String,
+        ): Bitmap? = proposalThumbnails[id]?.takeIf { current(owner) }
+
+        private fun cacheProposalThumbnail(
+            id: String,
+            bitmap: Bitmap,
+        ) {
+            if (id !in proposalThumbnails && proposalThumbnails.size >= 12) {
+                proposalThumbnails.remove(proposalThumbnails.keys.first())
+            }
+            proposalThumbnails[id] = bitmap
+        }
 
         suspend fun gallery(target: PhotoTarget): List<String> =
             if (target.type == PhotoTargetType.SPOT) spotCovers.gallery(target) else repository.gallery(target)
@@ -264,4 +296,13 @@ internal class PhotosViewModel
                     }
                 }
         }
+    }
+
+private suspend fun decodeThumbnail(bytes: ByteArray): Bitmap? =
+    withContext(Dispatchers.Default) {
+        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+        var sample = 1
+        while (maxOf(size.outWidth, size.outHeight) / sample > 128) sample *= 2
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }
