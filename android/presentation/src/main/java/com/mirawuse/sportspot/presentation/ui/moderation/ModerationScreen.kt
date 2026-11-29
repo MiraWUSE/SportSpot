@@ -3,18 +3,29 @@ package com.mirawuse.sportspot.presentation.ui.moderation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import com.mirawuse.sportspot.domain.model.auth.AuthState
 import com.mirawuse.sportspot.domain.model.proposal.SpotProposal
 import com.mirawuse.sportspot.domain.policy.AuthorizationPolicy
@@ -30,6 +41,7 @@ import com.mirawuse.sportspot.presentation.ui.details.lightingLabelRes
 import com.mirawuse.sportspot.presentation.ui.forms.ContentMutationError
 import com.mirawuse.sportspot.presentation.ui.forms.ContentReadError
 import com.mirawuse.sportspot.presentation.ui.forms.FormCard
+import com.mirawuse.sportspot.presentation.ui.forms.FormEmptyState
 import com.mirawuse.sportspot.presentation.ui.forms.FormField
 import com.mirawuse.sportspot.presentation.ui.forms.FormScreen
 import com.mirawuse.sportspot.presentation.ui.forms.networkRetryReady
@@ -47,51 +59,72 @@ internal fun ModerationScreen(
     onRetry: () -> Unit,
     onApprove: (String) -> Unit,
     onReject: (String, String) -> Unit,
-    photoQueue: (@Composable () -> Unit)? = null,
+    photoCount: Int? = null,
+    photoQueue: @Composable () -> Unit,
     proposalPhotos: @Composable (SpotProposal) -> Unit = {},
 ) {
     val account = (auth as? AuthState.Authenticated)?.profile?.id
-    var showPhotos by rememberSaveable(account) { mutableStateOf(false) }
-    FormScreen(stringResource(R.string.moderation_title), onBack) {
-        when {
-            restoring -> SpotSearchLoading()
-            AuthorizationPolicy.moderatorError(auth) != null -> {
-                FormCard(stringResource(R.string.moderation_access)) { Text(stringResource(R.string.moderation_role_required)) }
+    FormScreen(stringResource(R.string.moderation_title), onBack, scrollable = false) {
+        val contentWidth = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 680.dp).fillMaxWidth()
+        if (restoring || AuthorizationPolicy.moderatorError(auth) != null) {
+            Column(contentWidth.verticalScroll(rememberScrollState()).padding(SportSpotSpacing.lg)) {
+                if (restoring) {
+                    SpotSearchLoading()
+                } else {
+                    FormCard(stringResource(R.string.moderation_access)) { Text(stringResource(R.string.moderation_role_required)) }
+                }
             }
-            else -> {
-                photoQueue?.let { content ->
-                    SportSpotButton(
-                        text = stringResource(if (showPhotos) R.string.moderation_switch_proposals else R.string.photos_queue),
-                        onClick = { showPhotos = !showPhotos },
-                        variant = SportSpotButtonVariant.SECONDARY,
-                        icon = if (showPhotos) null else R.drawable.ic_photo_image,
-                    )
-                    if (showPhotos) {
-                        content()
-                        return@FormScreen
-                    }
+        } else {
+            key(account) {
+                var photosSelected by rememberSaveable { mutableStateOf(false) }
+                val tabs = rememberSaveableStateHolder()
+                PrimaryTabRow(
+                    selectedTabIndex = if (photosSelected) 1 else 0,
+                    modifier = contentWidth.padding(horizontal = SportSpotSpacing.md),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ) {
+                    val proposalCount = (pending as? DomainResult.Success)?.value?.size
+                    ModerationTab(R.string.moderation_tab_spots, proposalCount, !photosSelected) { photosSelected = false }
+                    ModerationTab(R.string.moderation_tab_photos, photoCount, photosSelected) { photosSelected = true }
                 }
-                ModerationHeading(title = stringResource(R.string.moderation_queue)) {
-                    SportSpotButton(
-                        text = stringResource(R.string.content_refresh),
-                        onClick = onRetry,
-                        variant = SportSpotButtonVariant.SECONDARY,
-                        icon = R.drawable.ic_action_refresh,
-                        enabled = !busy && pending is DomainResult.Success && networkRetryReady(actionError),
-                    )
-                }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                actionError?.let { ContentMutationError(it) }
-                when (pending) {
-                    null -> SpotSearchLoading()
-                    is DomainResult.Failure -> {
-                        ContentReadError(pending.error, onRetry)
-                    }
-                    is DomainResult.Success -> {
-                        if (pending.value.isEmpty()) Text(stringResource(R.string.moderation_queue_empty))
-                        pending.value.forEach { proposal ->
-                            key(account, proposal.id) {
-                                ModerationProposal(proposal, busy || !networkRetryReady(actionError), onApprove, onReject, proposalPhotos)
+                tabs.SaveableStateProvider(photosSelected) {
+                    Column(
+                        contentWidth.verticalScroll(rememberScrollState()).padding(SportSpotSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(SportSpotSpacing.md),
+                    ) {
+                        if (photosSelected) {
+                            photoQueue()
+                        } else {
+                            ModerationHeading(title = stringResource(R.string.moderation_queue)) {
+                                if (pending !is DomainResult.Failure) {
+                                    SportSpotButton(
+                                        text = stringResource(R.string.content_refresh),
+                                        onClick = onRetry,
+                                        variant = SportSpotButtonVariant.SECONDARY,
+                                        icon = R.drawable.ic_action_refresh,
+                                        enabled = !busy && pending is DomainResult.Success && networkRetryReady(actionError),
+                                    )
+                                }
+                            }
+                            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            actionError?.let { ContentMutationError(it) }
+                            when (pending) {
+                                null -> SpotSearchLoading()
+                                is DomainResult.Failure -> ContentReadError(pending.error, onRetry)
+                                is DomainResult.Success -> {
+                                    if (pending.value.isEmpty() && !busy && actionError == null) {
+                                        FormEmptyState(
+                                            R.string.moderation_queue_empty,
+                                            R.string.moderation_queue_empty_description,
+                                            R.drawable.ic_tab_map,
+                                        )
+                                    }
+                                    val enabled = !busy && networkRetryReady(actionError)
+                                    pending.value.forEach { proposal ->
+                                        key(proposal.id) { ModerationProposal(proposal, enabled, onApprove, onReject, proposalPhotos) }
+                                    }
+                                }
                             }
                         }
                     }
@@ -102,9 +135,33 @@ internal fun ModerationScreen(
 }
 
 @Composable
+private fun ModerationTab(
+    label: Int,
+    count: Int?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Tab(
+        selected = selected,
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = 48.dp),
+        selectedContentColor = MaterialTheme.colorScheme.onSurface,
+        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = SportSpotSpacing.xs, horizontal = SportSpotSpacing.sm),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(stringResource(label), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+            count?.let { Text(stringResource(R.string.moderation_pending_count, it), style = MaterialTheme.typography.labelMedium) }
+        }
+    }
+}
+
+@Composable
 private fun ModerationProposal(
     proposal: SpotProposal,
-    busy: Boolean,
+    enabled: Boolean,
     onApprove: (String) -> Unit,
     onReject: (String, String) -> Unit,
     photoAttachments: @Composable (SpotProposal) -> Unit,
@@ -123,7 +180,10 @@ private fun ModerationProposal(
                 stringResource(R.string.moderation_coordinates_label),
                 stringResource(R.string.moderation_coordinate_values, proposal.location.latitude, proposal.location.longitude),
             )
-            proposal.address?.let { ModerationField(stringResource(R.string.moderation_address_label), it) }
+            ModerationField(
+                stringResource(R.string.moderation_address_label),
+                proposal.address?.takeIf { it.isNotBlank() } ?: stringResource(R.string.spot_unknown_address),
+            )
             proposal.description?.let { ModerationField(stringResource(R.string.moderation_description_label), it) }
             proposal.surface?.let { ModerationField(stringResource(R.string.moderation_surface_label), it) }
             proposal.equipment?.let { ModerationField(stringResource(R.string.moderation_equipment_label), it) }
@@ -134,7 +194,7 @@ private fun ModerationProposal(
         photoAttachments(proposal)
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
         ModerationDecisionButtons(
-            enabled = !busy,
+            enabled = enabled,
             onApprove = { onApprove(proposal.id) },
             onReject = { rejectionOpen = !rejectionOpen },
         )
@@ -142,9 +202,10 @@ private fun ModerationProposal(
             FormField(
                 label = stringResource(R.string.moderation_reason),
                 value = reason,
-                onValueChange = { if (!busy) reason = it },
+                onValueChange = { reason = it },
                 error = if (attempted) reasonError else null,
                 singleLine = false,
+                enabled = enabled,
             )
             if (attempted && reasonTooLong) {
                 Text(stringResource(R.string.moderation_reason_length), color = MaterialTheme.colorScheme.error)
@@ -157,7 +218,7 @@ private fun ModerationProposal(
                 },
                 modifier = Modifier.fillMaxWidth(),
                 variant = SportSpotButtonVariant.DANGER,
-                isLoading = busy,
+                enabled = enabled,
             )
         }
     }

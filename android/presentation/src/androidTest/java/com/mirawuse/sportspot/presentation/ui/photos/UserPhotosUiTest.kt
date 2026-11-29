@@ -39,6 +39,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.captureToImage
@@ -87,11 +88,13 @@ import com.mirawuse.sportspot.domain.model.user.UserProfile
 import com.mirawuse.sportspot.domain.model.user.UserRole
 import com.mirawuse.sportspot.domain.repository.AuthRepository
 import com.mirawuse.sportspot.domain.repository.UserPhotoRepository
+import com.mirawuse.sportspot.domain.result.DomainResult
 import com.mirawuse.sportspot.presentation.R
 import com.mirawuse.sportspot.presentation.ui.components.labelRes
 import com.mirawuse.sportspot.presentation.ui.details.SpotDetailsScreen
 import com.mirawuse.sportspot.presentation.ui.home.HomeUiState
 import com.mirawuse.sportspot.presentation.ui.map.OsmMapTiles
+import com.mirawuse.sportspot.presentation.ui.moderation.ModerationScreen
 import com.mirawuse.sportspot.presentation.ui.proposal.ProposalCoordinates
 import com.mirawuse.sportspot.presentation.ui.proposal.ProposalScreen
 import com.mirawuse.sportspot.presentation.ui.theme.SportSpotTheme
@@ -158,7 +161,7 @@ class UserPhotosUiTest {
     }
 
     @Test
-    fun proposalHasOneDisclosureForAllPhotosAndNoDisclosureWhenEmpty() {
+    fun proposalEvidenceOnlyLoadsImagesWhenRequestedAndCanRecoverFromAnError() {
         val item = PhotoSubmission(id, alice, PhotoTarget.proposal(bob), PhotoStatus.PENDING, null)
         val second = item.copy(id = alice, status = PhotoStatus.APPROVED)
         val images = CompletableDeferred<List<PhotoSubmission>>()
@@ -188,7 +191,7 @@ class UserPhotosUiTest {
         val first = hasAnyAncestor(hasTestTag("with-photos"))
         val other = hasAnyAncestor(hasTestTag("without-photos"))
         val check = hasText(label(R.string.moderation_check_attachments))
-        val hide = hasText(label(R.string.photos_hide_preview))
+        val hide = hasText(label(R.string.moderation_hide_attachments))
         val show = hasText(label(R.string.photos_show_preview))
         compose.runOnIdle { assertEquals(emptyList<String?>(), photos.queueRequests) }
         compose.onNode(first and check).performScrollTo().performClick()
@@ -202,15 +205,19 @@ class UserPhotosUiTest {
                 first and hasText(compose.activity.getString(R.string.moderation_photo_number, 2)),
             ).performScrollTo()
             .assertIsDisplayed()
+        compose.onAllNodes(first and show).assertCountEquals(2)
+        compose.runOnIdle { assertEquals("No image requested", photos.lastPreviewOwner) }
+        compose.onAllNodes(first and show)[0].performScrollTo().performClick()
+        compose.waitUntil(5_000) { photos.lastPreviewOwner == alice }
         compose.onNode(first and hide).performScrollTo().performClick()
-        compose.onNode(first and show).assertIsDisplayed()
+        compose.onNode(first and check).assertIsDisplayed()
         compose.onNode(first and hasText(label(R.string.photos_pending))).assertDoesNotExist()
         compose.onNode(other and check).performScrollTo().performClick()
         compose.onNode(other and hasText(label(R.string.photos_offline))).performScrollTo().assertIsDisplayed()
         compose.onNode(other and hasText(label(R.string.home_retry))).performScrollTo().performClick()
         compose.onNode(other and hasText(label(R.string.moderation_no_attachments))).performScrollTo().assertIsDisplayed()
         compose.onNode(other and show).assertDoesNotExist()
-        compose.onNode(other and hide).assertDoesNotExist()
+        compose.onNode(other and hide).assertIsDisplayed()
     }
 
     @Test
@@ -227,7 +234,7 @@ class UserPhotosUiTest {
         }
         val approve = label(R.string.moderation_approve)
         val reject = label(R.string.moderation_reject)
-        compose.onNodeWithText(label(R.string.photos_refresh)).performClick()
+        compose.onNodeWithText(label(R.string.content_refresh)).performClick()
         compose.runOnIdle { assertEquals(listOf(null, null), photos.queueRequests) }
         compose.onAllNodes(hasText(approve))[0].performScrollTo().performClick()
         compose.runOnIdle { assertEquals(listOf(Triple(alice, id, null)), photos.decisions) }
@@ -236,6 +243,66 @@ class UserPhotosUiTest {
         compose.onNodeWithText(label(R.string.moderation_confirm_rejection)).performClick()
         compose.runOnIdle { assertEquals(Triple(alice, bob, "Фото не относится к площадке"), photos.decisions.last()) }
         compose.onNodeWithText(label(R.string.photos_queue_empty)).assertIsDisplayed()
+    }
+
+    @Test
+    fun moderationRetainsItsTabAndDistinguishesLoadingErrorAndEmpty() {
+        val moderator = profile(alice, UserRole.MODERATOR)
+        val response = CompletableDeferred<Unit>()
+        val photos = FakePhotos(null)
+        photos.readQueue = {
+            if (photos.queueRequests.size == 1) {
+                response.await()
+                throw PhotoException(PhotoError.OFFLINE)
+            }
+            emptyList()
+        }
+        val model = PhotosViewModel(compose.activity.applicationContext, FakeAuth(moderator), photos)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            SportSpotTheme(darkTheme = true) {
+                val queue = model.moderationFor(alice)
+                ModerationScreen(
+                    auth = moderator,
+                    restoring = false,
+                    pending = DomainResult.Success(emptyList()),
+                    busy = false,
+                    actionError = null,
+                    onBack = {},
+                    onRetry = {},
+                    onApprove = {},
+                    onReject = { _, _ -> },
+                    photoCount = queue.takeIf { it.loaded && !it.loading && it.error == null }?.items?.size,
+                    photoQueue = { PhotoModeration(alice, model) },
+                )
+            }
+        }
+        val spotsTab = compose.onNodeWithText(label(R.string.moderation_tab_spots))
+        val photosTab = compose.onNodeWithText(label(R.string.moderation_tab_photos))
+        val emptySpots = compose.onNodeWithText(label(R.string.moderation_queue_empty))
+        val emptyPhotos = compose.onNodeWithText(label(R.string.photos_queue_empty))
+        val count = compose.activity.getString(R.string.moderation_pending_count, 0)
+        spotsTab.assertIsSelected()
+        emptySpots.assertIsDisplayed()
+        compose.onAllNodesWithText(count).assertCountEquals(1)
+        compose.runOnIdle { assertTrue(photos.queueRequests.isEmpty()) }
+
+        photosTab.performClick().assertIsSelected()
+        emptySpots.assertDoesNotExist()
+        emptyPhotos.assertDoesNotExist()
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertIsDisplayed()
+        compose.onAllNodesWithText(count).assertCountEquals(1)
+        compose.runOnIdle { response.complete(Unit) }
+        compose.onNodeWithText(label(R.string.photos_offline)).assertIsDisplayed()
+        emptyPhotos.assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.home_retry)).performClick()
+        emptyPhotos.assertIsDisplayed()
+        compose.onAllNodesWithText(count).assertCountEquals(2)
+
+        restoration.emulateSavedInstanceStateRestore()
+        photosTab.assertIsSelected()
+        emptyPhotos.assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf(null, null), photos.queueRequests) }
     }
 
     @Test

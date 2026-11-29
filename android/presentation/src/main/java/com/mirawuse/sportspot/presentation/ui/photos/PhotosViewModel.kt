@@ -29,6 +29,7 @@ internal data class PhotoHistoryState(
     val loading: Boolean = false,
     val error: PhotoError? = null,
     val detail: DomainError? = null,
+    val loaded: Boolean = false,
 )
 
 internal data class PhotoDraftState(
@@ -257,7 +258,7 @@ internal class PhotosViewModel
                             moderation = moderation.copy(items = moderation.items.filterNot { it.id == id })
                         }
                         val items = repository.queue(owner, null)
-                        if (current(owner)) moderation = PhotoHistoryState(items)
+                        if (current(owner)) moderation = PhotoHistoryState(items, loaded = true)
                     } catch (error: PhotoException) {
                         if (current(owner)) moderation = moderation.copy(loading = false, error = error.error, detail = error.detail)
                     }

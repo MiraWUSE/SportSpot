@@ -471,6 +471,7 @@ fun SportSpotApp() {
                 val photos: PhotosViewModel = hiltViewModel(entry)
                 val search = searchViewModel(navController, entry)
                 LaunchedEffect(moderatorId) { moderation.load(moderatorId) }
+                val photoQueue = moderatorId?.let(photos::moderationFor)
                 ModerationScreen(
                     auth = authState,
                     restoring = authViewModel.restoring,
@@ -485,7 +486,8 @@ fun SportSpotApp() {
                     onReject = { proposalId, reason ->
                         moderatorId?.let { moderation.decide(it, proposalId, reason) }
                     },
-                    photoQueue = moderatorId?.let { owner -> { PhotoModeration(owner, photos) } },
+                    photoCount = photoQueue?.takeIf { it.loaded && !it.loading && it.error == null }?.items?.size,
+                    photoQueue = { moderatorId?.let { PhotoModeration(it, photos) } },
                     proposalPhotos = { proposal -> moderatorId?.let { ProposalPhotoEvidence(it, proposal.id, photos) } },
                 )
             }
