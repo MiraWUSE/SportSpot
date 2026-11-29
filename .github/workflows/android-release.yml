@@ -129,15 +129,15 @@ jobs:
             fail "Could not read a unique package declaration from aapt2."
           grep -Eq "[[:space:]]name='com[.]mirawuse[.]sportspot'([[:space:]]|$)" <<< "$package" ||
             fail "Unexpected Release APK application ID. Expected com.mirawuse.sportspot."
-          grep -Eq "[[:space:]]versionCode='9'([[:space:]]|$)" <<< "$package" ||
-            fail "Unexpected Release APK versionCode. Expected 9."
-          grep -Eq "[[:space:]]versionName='0[.]9[.]0'([[:space:]]|$)" <<< "$package" ||
-            fail "Unexpected Release APK versionName. Expected 0.9.0."
+          grep -Eq "[[:space:]]versionCode='10'([[:space:]]|$)" <<< "$package" ||
+            fail "Unexpected Release APK versionCode. Expected 10."
+          grep -Eq "[[:space:]]versionName='0[.]9[.]1'([[:space:]]|$)" <<< "$package" ||
+            fail "Unexpected Release APK versionName. Expected 0.9.1."
           if grep -Eq '^application-debuggable([[:space:]]|$)' <<< "$badging"; then
             fail "Release APK is debuggable."
           fi
 
-          echo "Verified com.mirawuse.sportspot 0.9.0 (9) with APK Signature Scheme v2"
+          echo "Verified com.mirawuse.sportspot 0.9.1 (10) with APK Signature Scheme v2"
           echo "Signing certificate SHA-256: $fingerprint" | tee -a "$GITHUB_STEP_SUMMARY" ||
             fail "Could not write the public certificate fingerprint to the job summary."
 
@@ -145,9 +145,9 @@ jobs:
         run: |
           output="app/build/release-artifact"
           mkdir -p "$output"
-          cp app/build/outputs/apk/release/app-release.apk "$output/SportSpot-v0.9.0.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$output/SportSpot-v0.9.1.apk"
           cd "$output"
-          sha256sum SportSpot-v0.9.0.apk > SHA256SUMS.txt
+          sha256sum SportSpot-v0.9.1.apk > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
 
       - name: Upload verified APK and checksum
@@ -155,7 +155,7 @@ jobs:
         with:
           name: sportspot-v0.9-mvp-release-apk
           path: |
-            android/app/build/release-artifact/SportSpot-v0.9.0.apk
+            android/app/build/release-artifact/SportSpot-v0.9.1.apk
             android/app/build/release-artifact/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
