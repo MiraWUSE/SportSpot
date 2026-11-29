@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.mirawuse.sportspot.domain.model.location.GeoPoint
 import com.mirawuse.sportspot.domain.model.proposal.SpotProposal
 import com.mirawuse.sportspot.domain.model.spot.SportType
@@ -53,7 +54,7 @@ internal fun ProposalScreen(
     mapCenter: GeoPoint = SearchLocationState().center,
     photoAttachments: @Composable (SpotProposal?) -> Unit = {},
 ) {
-    FormScreen(stringResource(R.string.proposal_title), onBack) {
+    FormScreen(stringResource(R.string.proposal_title), onBack, maxContentWidth = 680.dp) {
         when {
             restoring -> SpotSearchLoading()
             owner == null -> {
@@ -63,10 +64,22 @@ internal fun ProposalScreen(
             submission is DomainResult.Success -> {
                 FormCard(stringResource(R.string.proposal_sent)) {
                     ProposalStatusBadge(submission.value.status)
-                    Text(stringResource(R.string.proposal_number, submission.value.id))
+                    Text(
+                        stringResource(R.string.proposal_number, submission.value.id),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    SportSpotButton(
+                        stringResource(R.string.profile_my_proposals),
+                        onViewProposals,
+                        Modifier.fillMaxWidth(),
+                        enabled = !busy,
+                    )
                 }
-                photoAttachments(submission.value)
-                SportSpotButton(stringResource(R.string.profile_my_proposals), onViewProposals, Modifier.fillMaxWidth(), enabled = !busy)
+                FormCard(stringResource(R.string.proposal_photos_title)) {
+                    Text(stringResource(R.string.proposal_photos_description), style = MaterialTheme.typography.bodyMedium)
+                    photoAttachments(submission.value)
+                }
             }
             else ->
                 key(owner) {

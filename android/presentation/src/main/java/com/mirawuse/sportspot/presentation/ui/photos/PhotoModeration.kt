@@ -2,10 +2,13 @@ package com.mirawuse.sportspot.presentation.ui.photos
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -20,13 +23,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.mirawuse.sportspot.domain.model.photo.PhotoException
 import com.mirawuse.sportspot.domain.model.photo.PhotoSubmission
 import com.mirawuse.sportspot.domain.model.photo.PhotoTargetType
 import com.mirawuse.sportspot.presentation.R
 import com.mirawuse.sportspot.presentation.ui.forms.FormCard
+import com.mirawuse.sportspot.presentation.ui.forms.FormEmptyState
 import com.mirawuse.sportspot.presentation.ui.forms.networkRetryReady
 import com.mirawuse.sportspot.presentation.ui.moderation.ModerationDecisionButtons
 import com.mirawuse.sportspot.presentation.ui.moderation.ModerationField
@@ -39,23 +46,28 @@ internal fun PhotoModeration(
     model: PhotosViewModel,
 ) {
     val ready = model.readyFor(owner)
-    LaunchedEffect(owner, ready) { if (ready) model.loadModeration(owner) }
     val queue = model.moderationFor(owner)
+    LaunchedEffect(owner, ready) {
+        if (ready && !queue.loaded && queue.error == null) model.loadModeration(owner)
+    }
+    val loading = !ready || queue.loading || (!queue.loaded && queue.error == null)
     ModerationHeading(stringResource(R.string.moderation_photo_queue)) {
         val error = queue.error
         if (error == null || error.canRetryPhotoRead()) {
-            val label = if (error == null) R.string.photos_refresh else R.string.home_retry
-            PhotoActionButton(label, enabled = ready && !queue.loading && networkRetryReady(queue.detail)) { model.loadModeration(owner) }
+            val label = if (error == null) R.string.content_refresh else R.string.home_retry
+            PhotoActionButton(label, enabled = !loading && networkRetryReady(queue.detail), icon = R.drawable.ic_action_refresh) {
+                model.loadModeration(owner)
+            }
         }
     }
-    if (!ready || queue.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
     queue.error?.let { PhotoErrorText(it, queue.detail) }
-    if (ready && !queue.loading && queue.items.isEmpty() && queue.error == null) {
-        Text(stringResource(R.string.photos_queue_empty))
+    if (queue.loaded && !loading && queue.items.isEmpty() && queue.error == null) {
+        FormEmptyState(R.string.photos_queue_empty, R.string.photos_queue_empty_description, R.drawable.ic_photo_image)
     }
     for ((index, photo) in queue.items.withIndex()) {
         key(owner, photo.id) {
-            PhotoModerationCard(owner, photo, index + 1, model, enabled = !queue.loading)
+            PhotoModerationCard(owner, photo, index + 1, model, enabled = !loading && networkRetryReady(queue.detail))
         }
     }
 }
@@ -71,18 +83,43 @@ private fun PhotoModerationCard(
     var reject by rememberSaveable { mutableStateOf(false) }
     var reason by rememberSaveable { mutableStateOf("") }
     var preview by rememberSaveable { mutableStateOf(false) }
+    var showDetails by rememberSaveable { mutableStateOf(false) }
     val targetLabel =
         when (photo.target.type) {
             PhotoTargetType.SPOT -> R.string.photos_target_spot
             PhotoTargetType.REVIEW -> R.string.photos_target_review
             PhotoTargetType.PROPOSAL -> R.string.photos_target_proposal
         }
-    FormCard(stringResource(R.string.moderation_photo_title, stringResource(targetLabel), number)) {
-        PhotoStatusBadge(photo.status)
-        ModerationField(stringResource(R.string.moderation_target_id), photo.target.id)
-        ModerationField(stringResource(R.string.moderation_author_id), photo.ownerId)
+    FormCard(stringResource(R.string.moderation_photo_number, number)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(SportSpotSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_photo_image),
+                    contentDescription = null,
+                    modifier = Modifier.size(48.dp).padding(12.dp),
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(SportSpotSpacing.xs)) {
+                Text(stringResource(targetLabel), style = MaterialTheme.typography.titleMedium)
+                PhotoStatusBadge(photo.status)
+            }
+        }
         PhotoVisibilityButton(preview) { preview = !preview }
         if (preview) RemotePhoto(photo.id, model, owner)
+        PhotoActionButton(if (showDetails) R.string.moderation_hide_details else R.string.moderation_show_details) {
+            showDetails = !showDetails
+        }
+        if (showDetails) {
+            ModerationField(stringResource(R.string.moderation_target_id), photo.target.id)
+            ModerationField(stringResource(R.string.moderation_author_id), photo.ownerId)
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
         ModerationDecisionButtons(
             enabled = enabled,
@@ -147,10 +184,8 @@ internal fun ProposalPhotoEvidence(
                     verticalArrangement = Arrangement.spacedBy(SportSpotSpacing.sm),
                 ) {
                     ModerationHeading(stringResource(R.string.photos_proposal_evidence), R.drawable.ic_photo_image) {
-                        if (photos?.isNotEmpty() == true) {
-                            PhotoVisibilityButton(expanded) { expanded = !expanded }
-                        } else if (!expanded) {
-                            PhotoActionButton(R.string.moderation_check_attachments) { expanded = true }
+                        PhotoActionButton(if (expanded) R.string.moderation_hide_attachments else R.string.moderation_check_attachments) {
+                            expanded = !expanded
                         }
                     }
                     when {
@@ -166,13 +201,15 @@ internal fun ProposalPhotoEvidence(
                         else ->
                             photos.forEachIndexed { index, photo ->
                                 key(photo.id) {
+                                    var preview by rememberSaveable { mutableStateOf(false) }
                                     if (index > 0) HorizontalDivider()
                                     Text(
                                         stringResource(R.string.moderation_photo_number, index + 1),
                                         style = MaterialTheme.typography.titleMedium,
                                     )
                                     PhotoStatusBadge(photo.status)
-                                    RemotePhoto(photo.id, model, owner)
+                                    PhotoVisibilityButton(preview) { preview = !preview }
+                                    if (preview) RemotePhoto(photo.id, model, owner)
                                 }
                             }
                     }

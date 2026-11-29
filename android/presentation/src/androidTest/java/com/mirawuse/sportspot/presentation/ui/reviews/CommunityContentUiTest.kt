@@ -150,6 +150,7 @@ class CommunityContentUiTest {
                             onRetry = { refreshes++ },
                             onApprove = { approval = it },
                             onReject = { id, reason -> rejection = id to reason },
+                            photoQueue = {},
                         )
                     }
                 }

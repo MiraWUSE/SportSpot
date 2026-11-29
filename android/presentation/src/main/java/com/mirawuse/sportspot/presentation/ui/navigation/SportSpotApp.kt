@@ -17,11 +17,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -33,6 +30,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.NavOptionsBuilder
@@ -44,7 +42,6 @@ import androidx.navigation.toRoute
 import com.mirawuse.sportspot.domain.model.auth.AuthState
 import com.mirawuse.sportspot.domain.model.photo.PhotoTarget
 import com.mirawuse.sportspot.domain.model.photo.PhotoTargetType
-import com.mirawuse.sportspot.domain.model.proposal.ProposalStatus
 import com.mirawuse.sportspot.domain.model.spot.Spot
 import com.mirawuse.sportspot.domain.model.spot.SpotId
 import com.mirawuse.sportspot.domain.policy.AuthorizationPolicy
@@ -75,10 +72,8 @@ import com.mirawuse.sportspot.presentation.ui.map.MapScreen
 import com.mirawuse.sportspot.presentation.ui.map.MapViewModel
 import com.mirawuse.sportspot.presentation.ui.moderation.ModerationScreen
 import com.mirawuse.sportspot.presentation.ui.moderation.ModerationViewModel
-import com.mirawuse.sportspot.presentation.ui.photos.PhotoActionButton
 import com.mirawuse.sportspot.presentation.ui.photos.PhotoEditor
 import com.mirawuse.sportspot.presentation.ui.photos.PhotoGallery
-import com.mirawuse.sportspot.presentation.ui.photos.PhotoHistory
 import com.mirawuse.sportspot.presentation.ui.photos.PhotoModeration
 import com.mirawuse.sportspot.presentation.ui.photos.PhotosViewModel
 import com.mirawuse.sportspot.presentation.ui.photos.ProposalPhotoEvidence
@@ -148,7 +143,7 @@ internal data class ReviewFormRoute(
         get() = SpotId(source, value)
 }
 
-private enum class Tab(
+internal enum class Tab(
     val route: String?,
     val label: Int,
     val icon: Int,
@@ -170,7 +165,7 @@ fun SportSpotApp() {
     val reviews: ReviewsViewModel = hiltViewModel()
     val proposals: ProposalsViewModel = hiltViewModel()
     val accountId = (authState as? AuthState.Authenticated)?.profile?.id
-    val moderatorId = accountId.takeIf { AuthorizationPolicy.moderatorError(authState) == null && !authViewModel.restoring }
+    val moderatorId = accountId.takeIf { AuthorizationPolicy.moderatorError(authState) == null }
     val favoriteState = favorites.state.visibleFor(authState)
     val favoriteList = (favoriteState as? FavoritesUiState.Content)?.list?.items.orEmpty()
     val savedIds = favoriteList.mapTo(mutableSetOf()) { it.spotId }
@@ -196,13 +191,9 @@ fun SportSpotApp() {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { authViewModel.restore() }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val destination = backStackEntry?.destination
-    val selectedTab =
-        if (destination?.hasRoute<MapRoute>() == true) {
-            Tab.MAP
-        } else {
-            Tab.entries.firstOrNull { it.route != null && it.route == destination?.route } ?: Tab.HOME
-        }
-    val showTabs = destination == null || destination.hasRoute<MapRoute>() || Tab.entries.any { it.route == destination.route }
+    val activeTab = destination?.let { current -> Tab.entries.firstOrNull { it.matches(current) } }
+    val selectedTab = activeTab ?: Tab.HOME
+    val showTabs = destination == null || activeTab != null
     val colors = MaterialTheme.colorScheme
 
     Scaffold(
@@ -216,11 +207,7 @@ fun SportSpotApp() {
                             val selected = selectedTab == tab
                             NavigationBarItem(
                                 selected = selected,
-                                onClick = {
-                                    if (!selected) {
-                                        navController.selectTab(tab)
-                                    }
-                                },
+                                onClick = { navController.selectTab(tab) },
                                 icon = { Icon(painter = painterResource(tab.icon), contentDescription = null) },
                                 label = { Text(text = stringResource(tab.label), style = MaterialTheme.typography.labelSmall) },
                                 colors =
@@ -342,7 +329,7 @@ fun SportSpotApp() {
                     onOpenAuth = { navController.navigate(AUTH_ROUTE) },
                     onRetry = favorites::retry,
                     onOpenSpot = { navController.navigate(SpotDetailsRoute(it.source, it.value, favorite = true)) },
-                    onOpenMap = { navController.navigate(MapRoute(it.source, it.value, favorite = true)) },
+                    onOpenMap = { navController.openSpotOnMap(it, favorite = true) },
                     onRemove = favorites::removeSpot,
                 )
             }
@@ -358,7 +345,14 @@ fun SportSpotApp() {
                     onMyProposals = { navController.navigate(MY_PROPOSALS_ROUTE) },
                     onMyReviews = { navController.navigate(MY_REVIEWS_ROUTE) },
                     onEditProfile = { accountId?.let { navController.navigate(EditProfileRoute(it)) } },
-                    onModeration = moderatorId?.let { { navController.navigate(MODERATION_ROUTE) } },
+                    onModeration =
+                        moderatorId?.takeUnless { authViewModel.restoring }?.let {
+                            {
+                                navController.navigate(
+                                    MODERATION_ROUTE,
+                                )
+                            }
+                        },
                 )
             }
             composable<EditProfileRoute> { entry ->
@@ -436,41 +430,16 @@ fun SportSpotApp() {
             }
             composable(MY_PROPOSALS_ROUTE) { entry ->
                 val photos: PhotosViewModel = hiltViewModel(entry)
-                var editingPhotosFor by rememberSaveable(accountId) { mutableStateOf<String?>(null) }
                 LaunchedEffect(accountId) { proposals.load(accountId) }
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { proposals.load(accountId) }
                 MyProposalsScreen(
-                    signedIn = accountId != null,
+                    owner = accountId,
                     restoring = authViewModel.restoring,
                     state = proposals.listFor(accountId),
                     onBack = { navController.popBackStack() },
                     onOpenAuth = { navController.navigate(AUTH_ROUTE) },
                     onRetry = { proposals.load(accountId) },
-                    photoHistory = { proposal ->
-                        if (accountId != null) {
-                            val target = PhotoTarget.proposal(proposal.id)
-                            if (editingPhotosFor == proposal.id) {
-                                val draft = photos.draftFor(accountId)
-                                if (proposal.status != ProposalStatus.REJECTED) {
-                                    PhotoEditor(accountId, target.type.limit, photos, target)
-                                } else {
-                                    PhotoHistory(accountId, target, photos)
-                                }
-                                val closeLabel = if (draft.attachments.isEmpty()) R.string.photos_done else R.string.content_cancel
-                                PhotoActionButton(closeLabel, enabled = !draft.busy) {
-                                    photos.clearDraft(accountId)
-                                    editingPhotosFor = null
-                                }
-                            } else {
-                                PhotoHistory(accountId, target, photos)
-                                if (proposal.status != ProposalStatus.REJECTED) {
-                                    PhotoActionButton(R.string.photos_add, enabled = editingPhotosFor == null) {
-                                        editingPhotosFor = proposal.id
-                                    }
-                                }
-                            }
-                        }
-                    },
+                    photos = photos,
                 )
             }
             composable(MODERATION_ROUTE) { entry ->
@@ -478,6 +447,7 @@ fun SportSpotApp() {
                 val photos: PhotosViewModel = hiltViewModel(entry)
                 val search = searchViewModel(navController, entry)
                 LaunchedEffect(moderatorId) { moderation.load(moderatorId) }
+                val photoQueue = moderatorId?.let(photos::moderationFor)
                 ModerationScreen(
                     auth = authState,
                     restoring = authViewModel.restoring,
@@ -492,7 +462,8 @@ fun SportSpotApp() {
                     onReject = { proposalId, reason ->
                         moderatorId?.let { moderation.decide(it, proposalId, reason) }
                     },
-                    photoQueue = moderatorId?.let { owner -> { PhotoModeration(owner, photos) } },
+                    photoCount = photoQueue?.takeIf { it.loaded && !it.loading && it.error == null }?.items?.size,
+                    photoQueue = { moderatorId?.let { PhotoModeration(it, photos) } },
                     proposalPhotos = { proposal -> moderatorId?.let { ProposalPhotoEvidence(it, proposal.id, photos) } },
                 )
             }
@@ -524,18 +495,12 @@ fun SportSpotApp() {
                     onBack = { navController.popBackStack() },
                     onOpenReviews = { navController.navigate(ReviewsRoute(it.source, it.value)) },
                     onShowMap = { id ->
-                        if (route.favorite) {
-                            navController.navigate(MapRoute(id.source, id.value, favorite = true)) { launchSingleTop = true }
-                        } else {
+                        if (!route.favorite) {
                             (detailsState as? HomeUiState.Content)?.findSpot(id)?.let { spot ->
                                 viewModel.clearConflictingSearchFilter(spot) { it.sportLabel(resources::getString) }
                             }
-                            navController.clearBackStack<MapRoute>()
-                            navController.navigate(MapRoute(id.source, id.value)) {
-                                popUpTo(HOME_ROUTE)
-                                launchSingleTop = true
-                            }
                         }
+                        navController.openSpotOnMap(id, route.favorite)
                     },
                     favoriteAction = { spot ->
                         SportSpotButton(
@@ -670,7 +635,43 @@ internal fun favoriteDestinationState(
         }
     }
 
-private fun NavHostController.selectTab(tab: Tab) {
+internal fun NavHostController.openSpotOnMap(
+    id: SpotId,
+    favorite: Boolean,
+) {
+    val from = currentDestination ?: return
+    val fromDetails = from.hasRoute<SpotDetailsRoute>()
+    if (!fromDetails && !(favorite && Tab.FAVORITES.matches(from))) return
+
+    if (favorite) {
+        navigate(MapRoute(id.source, id.value, favorite = true))
+    } else {
+        clearBackStack<MapRoute>()
+        navigate(MapRoute(id.source, id.value)) {
+            popUpTo(HOME_ROUTE)
+            launchSingleTop = true
+        }
+    }
+}
+
+private fun Tab.matches(destination: NavDestination): Boolean =
+    if (this == Tab.MAP) destination.hasRoute<MapRoute>() else route == destination.route
+
+internal fun NavHostController.selectTab(tab: Tab) {
+    val current = currentBackStackEntry ?: return
+    if (tab.matches(current.destination)) return
+    if (current.destination.hasRoute<MapRoute>() && current.toRoute<MapRoute>().favorite) {
+        // The focused map from Favorites belongs to that visit, not the saved Map tab.
+        popBackStack()
+        if (currentDestination?.let(tab::matches) == true) return
+    }
+
+    if (tab == Tab.HOME) {
+        // Restoring Home here would also restore the entries just saved above it.
+        popBackStack(HOME_ROUTE, inclusive = false, saveState = true)
+        return
+    }
+
     val options: NavOptionsBuilder.() -> Unit = {
         popUpTo(HOME_ROUTE) { saveState = true }
         launchSingleTop = true

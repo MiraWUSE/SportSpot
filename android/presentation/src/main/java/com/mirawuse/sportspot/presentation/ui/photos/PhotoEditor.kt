@@ -8,14 +8,18 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,12 +37,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.mirawuse.sportspot.domain.model.photo.PhotoError
 import com.mirawuse.sportspot.domain.model.photo.PhotoException
 import com.mirawuse.sportspot.domain.model.photo.PhotoStatus
+import com.mirawuse.sportspot.domain.model.photo.PhotoSubmission
 import com.mirawuse.sportspot.domain.model.photo.PhotoTarget
+import com.mirawuse.sportspot.domain.model.photo.PhotoTargetType
 import com.mirawuse.sportspot.domain.result.DomainError
 import com.mirawuse.sportspot.presentation.R
 import com.mirawuse.sportspot.presentation.ui.components.SportSpotButton
@@ -64,6 +73,7 @@ internal fun PhotoEditor(
 ) {
     val state = model.draftFor(owner)
     val editable = enabled && model.readyFor(owner)
+    val proposal = target?.takeIf { it.type == PhotoTargetType.PROPOSAL }
     val contract = remember(limit) { ActivityResultContracts.PickMultipleVisualMedia(limit) }
     val attachmentsUsed =
         target?.let { current ->
@@ -78,17 +88,25 @@ internal fun PhotoEditor(
             label = R.string.photos_choose,
             enabled = canChoose,
             modifier = if (insideSpotDetails) Modifier.fillMaxWidth() else Modifier,
-            icon = if (insideSpotDetails) R.drawable.ic_photo_add else null,
+            icon = if (insideSpotDetails || proposal != null) R.drawable.ic_photo_add else null,
         ) {
             picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(SportSpotSpacing.sm)) {
+        if (proposal != null) {
+            PhotoHistory(owner, proposal, model)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+        }
         if (insideSpotDetails) {
             SpotPhotoUploadHeading(limit)
             choose()
         } else {
-            Text(stringResource(R.string.photos_add), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.photos_add),
+                Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+            )
             Text(stringResource(R.string.photos_limits, limit), style = MaterialTheme.typography.bodySmall)
         }
         for (attachment in state.attachments) {
@@ -116,7 +134,7 @@ internal fun PhotoEditor(
                 enabled = editable && !state.busy,
             )
         }
-        if (target != null && !insideSpotDetails) PhotoHistory(owner, target, model)
+        if (target != null && !insideSpotDetails && proposal == null) PhotoHistory(owner, target, model)
     }
 }
 
@@ -131,6 +149,34 @@ internal fun PhotoHistory(
     LaunchedEffect(owner, target, ready) { if (ready) model.load(owner, target) }
     val history = model.historyFor(owner, target)
     val busy = model.draftFor(owner).busy
+    if (target.type == PhotoTargetType.PROPOSAL) {
+        Text(
+            stringResource(R.string.photos_mine),
+            Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+        )
+        if (!ready || history.loading || (!history.loaded && history.error == null)) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        history.error?.let { PhotoErrorText(it, history.detail) }
+        if (history.loaded && !history.loading && history.error == null && history.items.isEmpty()) {
+            Text(stringResource(R.string.photos_no_proposal_uploads), style = MaterialTheme.typography.bodyMedium)
+        }
+        history.items.forEachIndexed { index, item ->
+            key(owner, item.id) {
+                ProposalPhotoRow(index + 1, owner, target, item, model, busy)
+            }
+        }
+        val error = history.error
+        if (error == null || error.canRetryPhotoRead()) {
+            PhotoActionButton(
+                label = if (error == null) R.string.photos_refresh else R.string.home_retry,
+                enabled = ready && !history.loading && !busy && networkRetryReady(history.detail),
+                icon = R.drawable.ic_action_refresh,
+            ) { model.load(owner, target) }
+        }
+        return
+    }
     if (history.items.isNotEmpty() || history.loading || history.error != null) {
         if (!insideSpotDetails) Text(stringResource(R.string.photos_mine), style = MaterialTheme.typography.titleMedium)
         if (history.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -166,12 +212,69 @@ internal fun PhotoHistory(
 }
 
 @Composable
+private fun ProposalPhotoRow(
+    number: Int,
+    owner: String,
+    target: PhotoTarget,
+    item: PhotoSubmission,
+    model: PhotosViewModel,
+    busy: Boolean,
+) {
+    var preview by rememberSaveable { mutableStateOf(false) }
+    val thumbnail = model.proposalThumbnail(owner, item.id)
+    val canPreview = item.status == PhotoStatus.PENDING || item.status == PhotoStatus.APPROVED
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = colors.surfaceVariant,
+        contentColor = colors.onSurface,
+    ) {
+        Column(Modifier.padding(SportSpotSpacing.sm), verticalArrangement = Arrangement.spacedBy(SportSpotSpacing.xs)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(SportSpotSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(56.dp).clip(MaterialTheme.shapes.small), contentAlignment = Alignment.Center) {
+                    if (thumbnail == null || !canPreview) {
+                        Icon(painterResource(R.drawable.ic_photo_image), contentDescription = null, modifier = Modifier.size(28.dp))
+                    } else {
+                        Image(
+                            thumbnail.asImageBitmap(),
+                            stringResource(R.string.photos_preview),
+                            Modifier.matchParentSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SportSpotSpacing.xs)) {
+                    Text(stringResource(R.string.moderation_photo_number, number), style = MaterialTheme.typography.titleSmall)
+                    PhotoStatusBadge(item.status)
+                }
+            }
+            item.rejectionReason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(SportSpotSpacing.sm)) {
+                if (canPreview) {
+                    PhotoActionButton(
+                        label = if (preview) R.string.photos_hide_proposal_thumbnail else R.string.photos_show_proposal_thumbnail,
+                        icon = if (preview) R.drawable.ic_photo_hidden else R.drawable.ic_photo_visibility,
+                    ) { preview = !preview }
+                }
+                PhotoActionButton(R.string.photos_remove_proposal, enabled = !busy, danger = true) { model.remove(owner, target, item) }
+            }
+            if (canPreview && preview) RemotePhoto(item.id, model, owner, rememberProposalThumbnail = true)
+        }
+    }
+}
+
+@Composable
 internal fun RemotePhoto(
     id: String,
     model: PhotosViewModel,
     owner: String? = null,
     modifier: Modifier = Modifier.fillMaxWidth().height(200.dp),
     scale: ContentScale = ContentScale.Fit,
+    rememberProposalThumbnail: Boolean = false,
 ) {
     // Scope the state itself to the account. produceState keys alone retain the old value during a reload.
     key(owner, id) {
@@ -180,7 +283,7 @@ internal fun RemotePhoto(
             value = null
             value =
                 try {
-                    Result.success(model.image(id, owner))
+                    Result.success(model.image(id, owner, rememberProposalThumbnail))
                 } catch (error: PhotoException) {
                     Result.failure(error)
                 }
