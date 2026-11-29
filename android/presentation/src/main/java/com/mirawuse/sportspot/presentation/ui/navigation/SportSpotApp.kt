@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.NavOptionsBuilder
@@ -148,7 +149,7 @@ internal data class ReviewFormRoute(
         get() = SpotId(source, value)
 }
 
-private enum class Tab(
+internal enum class Tab(
     val route: String?,
     val label: Int,
     val icon: Int,
@@ -196,13 +197,9 @@ fun SportSpotApp() {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { authViewModel.restore() }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val destination = backStackEntry?.destination
-    val selectedTab =
-        if (destination?.hasRoute<MapRoute>() == true) {
-            Tab.MAP
-        } else {
-            Tab.entries.firstOrNull { it.route != null && it.route == destination?.route } ?: Tab.HOME
-        }
-    val showTabs = destination == null || destination.hasRoute<MapRoute>() || Tab.entries.any { it.route == destination.route }
+    val activeTab = destination?.let { current -> Tab.entries.firstOrNull { it.matches(current) } }
+    val selectedTab = activeTab ?: Tab.HOME
+    val showTabs = destination == null || activeTab != null
     val colors = MaterialTheme.colorScheme
 
     Scaffold(
@@ -216,11 +213,7 @@ fun SportSpotApp() {
                             val selected = selectedTab == tab
                             NavigationBarItem(
                                 selected = selected,
-                                onClick = {
-                                    if (!selected) {
-                                        navController.selectTab(tab)
-                                    }
-                                },
+                                onClick = { navController.selectTab(tab) },
                                 icon = { Icon(painter = painterResource(tab.icon), contentDescription = null) },
                                 label = { Text(text = stringResource(tab.label), style = MaterialTheme.typography.labelSmall) },
                                 colors =
@@ -342,7 +335,7 @@ fun SportSpotApp() {
                     onOpenAuth = { navController.navigate(AUTH_ROUTE) },
                     onRetry = favorites::retry,
                     onOpenSpot = { navController.navigate(SpotDetailsRoute(it.source, it.value, favorite = true)) },
-                    onOpenMap = { navController.navigate(MapRoute(it.source, it.value, favorite = true)) },
+                    onOpenMap = { navController.openSpotOnMap(it, favorite = true) },
                     onRemove = favorites::removeSpot,
                 )
             }
@@ -524,18 +517,12 @@ fun SportSpotApp() {
                     onBack = { navController.popBackStack() },
                     onOpenReviews = { navController.navigate(ReviewsRoute(it.source, it.value)) },
                     onShowMap = { id ->
-                        if (route.favorite) {
-                            navController.navigate(MapRoute(id.source, id.value, favorite = true)) { launchSingleTop = true }
-                        } else {
+                        if (!route.favorite) {
                             (detailsState as? HomeUiState.Content)?.findSpot(id)?.let { spot ->
                                 viewModel.clearConflictingSearchFilter(spot) { it.sportLabel(resources::getString) }
                             }
-                            navController.clearBackStack<MapRoute>()
-                            navController.navigate(MapRoute(id.source, id.value)) {
-                                popUpTo(HOME_ROUTE)
-                                launchSingleTop = true
-                            }
                         }
+                        navController.openSpotOnMap(id, route.favorite)
                     },
                     favoriteAction = { spot ->
                         SportSpotButton(
@@ -670,7 +657,43 @@ internal fun favoriteDestinationState(
         }
     }
 
-private fun NavHostController.selectTab(tab: Tab) {
+internal fun NavHostController.openSpotOnMap(
+    id: SpotId,
+    favorite: Boolean,
+) {
+    val from = currentDestination ?: return
+    val fromDetails = from.hasRoute<SpotDetailsRoute>()
+    if (!fromDetails && !(favorite && Tab.FAVORITES.matches(from))) return
+
+    if (favorite) {
+        navigate(MapRoute(id.source, id.value, favorite = true))
+    } else {
+        clearBackStack<MapRoute>()
+        navigate(MapRoute(id.source, id.value)) {
+            popUpTo(HOME_ROUTE)
+            launchSingleTop = true
+        }
+    }
+}
+
+private fun Tab.matches(destination: NavDestination): Boolean =
+    if (this == Tab.MAP) destination.hasRoute<MapRoute>() else route == destination.route
+
+internal fun NavHostController.selectTab(tab: Tab) {
+    val current = currentBackStackEntry ?: return
+    if (tab.matches(current.destination)) return
+    if (current.destination.hasRoute<MapRoute>() && current.toRoute<MapRoute>().favorite) {
+        // The focused map from Favorites belongs to that visit, not the saved Map tab.
+        popBackStack()
+        if (currentDestination?.let(tab::matches) == true) return
+    }
+
+    if (tab == Tab.HOME) {
+        // Restoring Home here would also restore the entries just saved above it.
+        popBackStack(HOME_ROUTE, inclusive = false, saveState = true)
+        return
+    }
+
     val options: NavOptionsBuilder.() -> Unit = {
         popUpTo(HOME_ROUTE) { saveState = true }
         launchSingleTop = true

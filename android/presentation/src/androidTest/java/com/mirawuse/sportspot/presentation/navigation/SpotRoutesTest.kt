@@ -13,6 +13,9 @@ import com.mirawuse.sportspot.presentation.ui.navigation.MapRoute
 import com.mirawuse.sportspot.presentation.ui.navigation.ReviewFormRoute
 import com.mirawuse.sportspot.presentation.ui.navigation.ReviewsRoute
 import com.mirawuse.sportspot.presentation.ui.navigation.SpotDetailsRoute
+import com.mirawuse.sportspot.presentation.ui.navigation.Tab
+import com.mirawuse.sportspot.presentation.ui.navigation.openSpotOnMap
+import com.mirawuse.sportspot.presentation.ui.navigation.selectTab
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -90,6 +93,91 @@ class SpotRoutesTest {
             assertEquals(id, restored.currentBackStackEntry?.toRoute<SpotDetailsRoute>()?.spotId)
         }
 
+    @Test
+    fun homeTabOpensOnFirstTapAfterShowingSpotOnMap() =
+        onMain {
+            val nav = controller()
+            val id = SpotId("osm", "way:456")
+            nav.navigate(SpotDetailsRoute(id.source, id.value))
+            nav.openSpotOnMap(id, favorite = false)
+            assertEquals(id, nav.currentBackStackEntry?.toRoute<MapRoute>()?.spotId)
+
+            nav.selectTab(Tab.HOME)
+
+            assertEquals("home", nav.currentDestination?.route)
+        }
+
+    @Test
+    fun repeatedTabSwitchingKeepsTheFocusWithoutAddingMapEntries() =
+        onMain {
+            val nav = controller()
+            val id = SpotId("osm", "relation:456")
+            nav.navigate(SpotDetailsRoute(id.source, id.value))
+            nav.openSpotOnMap(id, favorite = false)
+            nav.openSpotOnMap(id, favorite = false)
+
+            repeat(20) {
+                nav.selectTab(Tab.HOME)
+                nav.selectTab(Tab.HOME)
+                assertEquals("home", nav.currentDestination?.route)
+                nav.selectTab(Tab.MAP)
+                nav.selectTab(Tab.MAP)
+                assertEquals(id, nav.currentBackStackEntry?.toRoute<MapRoute>()?.spotId)
+                assertEquals("home", nav.previousBackStackEntry?.destination?.route)
+
+                nav.navigate(SpotDetailsRoute(id.source, id.value))
+                assertTrue(nav.popBackStack())
+                assertEquals(id, nav.currentBackStackEntry?.toRoute<MapRoute>()?.spotId)
+            }
+
+            assertTrue(nav.popBackStack())
+            assertEquals("home", nav.currentDestination?.route)
+        }
+
+    @Test
+    fun favoriteMapKeepsItsSourceOnBackAndNeverReplacesTheMainMap() =
+        onMain {
+            val nav = controller()
+            nav.selectTab(Tab.MAP)
+            assertNull(nav.currentBackStackEntry?.toRoute<MapRoute>()?.spotId)
+            nav.selectTab(Tab.FAVORITES)
+
+            val id = SpotId("osm", "node:123")
+            nav.openSpotOnMap(id, favorite = true)
+            assertEquals(MapRoute(id.source, id.value, favorite = true), nav.currentBackStackEntry?.toRoute<MapRoute>())
+            assertTrue(nav.popBackStack())
+            assertEquals("favorites", nav.currentDestination?.route)
+
+            nav.navigate(SpotDetailsRoute(id.source, id.value, favorite = true))
+            nav.openSpotOnMap(id, favorite = true)
+            assertEquals(MapRoute(id.source, id.value, favorite = true), nav.currentBackStackEntry?.toRoute<MapRoute>())
+            assertTrue(nav.popBackStack())
+            assertEquals(id, nav.currentBackStackEntry?.toRoute<SpotDetailsRoute>()?.spotId)
+            nav.openSpotOnMap(id, favorite = true)
+            nav.selectTab(Tab.HOME)
+            assertEquals("home", nav.currentDestination?.route)
+            nav.selectTab(Tab.MAP)
+            assertEquals(MapRoute(), nav.currentBackStackEntry?.toRoute<MapRoute>())
+        }
+
+    @Test
+    fun showingAnotherSpotReplacesThePreviouslySavedMapFocus() =
+        onMain {
+            val nav = controller()
+            val old = SpotId("osm", "node:123")
+            nav.navigate(SpotDetailsRoute(old.source, old.value))
+            nav.openSpotOnMap(old, favorite = false)
+            nav.selectTab(Tab.HOME)
+
+            val next = SpotId("osm", "way:456")
+            nav.navigate(SpotDetailsRoute(next.source, next.value))
+            nav.openSpotOnMap(next, favorite = false)
+            nav.selectTab(Tab.HOME)
+            nav.selectTab(Tab.MAP)
+
+            assertEquals(next, nav.currentBackStackEntry?.toRoute<MapRoute>()?.spotId)
+        }
+
     private fun controller(savedState: Bundle? = null): NavHostController =
         NavHostController(InstrumentationRegistry.getInstrumentation().targetContext).apply {
             navigatorProvider.addNavigator(ComposeNavigator())
@@ -97,6 +185,7 @@ class SpotRoutesTest {
             graph =
                 createGraph(startDestination = "home") {
                     composable("home") {}
+                    composable("favorites") {}
                     composable<MapRoute> {}
                     composable<SpotDetailsRoute> {}
                     composable<ReviewsRoute> {}
