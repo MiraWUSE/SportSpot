@@ -17,6 +17,7 @@ material = "1.10.0"
 hilt = "2.60.1"
 ksp = "2.3.10"
 ktlintGradle = "14.2.0"
+kover = "0.9.11"
 kotlinxCoroutines = "1.10.2"
 kotlinxSerialization = "1.7.3"
 retrofit = "3.0.0"
@@ -81,6 +82,7 @@ hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 
 ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlintGradle" }
+kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
 
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

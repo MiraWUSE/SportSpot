@@ -2,6 +2,7 @@ plugins {
     id("java-library")
     alias(libs.plugins.jetbrains.kotlin.jvm)
     alias(libs.plugins.ktlint)
+    alias(libs.plugins.kover)
 }
 
 java {
@@ -18,4 +19,16 @@ dependencies {
     api(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+}
+
+kover {
+    reports {
+        total {
+            verify {
+                rule("Domain line coverage") {
+                    minBound(80)
+                }
+            }
+        }
+    }
 }
