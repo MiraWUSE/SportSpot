@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.hilt)
     alias(libs.plugins.ksp)
     alias(libs.plugins.ktlint)
+    alias(libs.plugins.kover)
 }
 
 android {
@@ -67,9 +68,72 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.robolectric)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+kover {
+    currentProject {
+        createVariant("logic") {
+            add("debug")
+        }
+    }
+    reports {
+        variant("logic") {
+            filters {
+                includes {
+                    // Measure every ViewModel and shared logic. The Debug report also covers Compose screens and generated classes.
+                    classes(
+                        "*.ui.*ViewModel",
+                        "*.ui.*ViewModel\$*",
+                        "*.ui.*ViewModelKt*",
+                        "*.FavoritesUiState*",
+                        "*.HomeUiState*",
+                        "*.PhotoDraftState*",
+                        "*.PhotoHistoryState*",
+                        "*.ReviewsState*",
+                        "*.SearchLocationState*",
+                        "*.LocationSource",
+                        "*.MapAnchor",
+                        "*.MapSearchStatus",
+                        "*.MapViewportState",
+                        "*.MapConnection*",
+                        "*.MapConnectivityKt*",
+                        "*.MapNetworkStatus",
+                        "*.MapCameraTarget",
+                        "*.MapSelectionKt*",
+                        "*.MapSpotVisibility*",
+                        "*.MapSearchRequest",
+                        "*.MapViewport*",
+                        "*.OsmMapTiles*",
+                        "*.PreviewMarkersKt*",
+                        "*.ProposalCoordinates*",
+                        "*.ContentErrorTextKt*",
+                        "*.PhotoPreparationKt*",
+                        "*.SpotCoverLoader",
+                        "*.SpotCoverLoader\$*",
+                        "*.SpotCoverLoaderKt*",
+                        "*.SpotCoverSize",
+                        "*.SearchFilterState*",
+                        "*.LightingFilter",
+                        "*.SurfaceFilter",
+                        "*.SpotSort",
+                        "*.SpotFilterKt*",
+                        "*.SpotSearchResultsKt*",
+                        "*.WalkingRouteKt*",
+                        "*.WalkingRouteLauncher*",
+                    )
+                }
+            }
+            verify {
+                rule("Presentation logic line coverage") {
+                    minBound(60)
+                }
+            }
+        }
+    }
 }
