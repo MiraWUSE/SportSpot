@@ -2,6 +2,7 @@ package com.mirawuse.sportspot.data.local.account
 
 import android.content.Context
 import com.google.gson.Gson
+import com.google.gson.annotations.SerializedName
 import com.mirawuse.sportspot.data.remote.api.FavoriteRow
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -40,7 +41,7 @@ internal class KeystoreFavoriteCache
         }
 
         private class Record(
-            val userId: String? = null,
-            val rows: List<FavoriteRow>? = null,
+            @SerializedName("userId") val userId: String? = null,
+            @SerializedName("rows") val rows: List<FavoriteRow>? = null,
         )
     }

@@ -2,6 +2,7 @@ package com.mirawuse.sportspot.data.local.account
 
 import android.content.Context
 import com.google.gson.Gson
+import com.google.gson.annotations.SerializedName
 import com.mirawuse.sportspot.domain.model.user.UserProfile
 import com.mirawuse.sportspot.domain.model.user.UserRole
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -50,27 +51,32 @@ internal class KeystoreAuthSessionStore
                         session.profile.id,
                         session.profile.name,
                         session.profile.email,
-                        session.profile.role,
+                        session.profile.role.name,
                     )
                 file.write(gson.toJson(record).encodeToByteArray())
             }
         }
 
         private class Record(
-            val accessToken: String? = null,
-            val refreshToken: String? = null,
-            val expiresAtMillis: Long? = null,
-            val userId: String? = null,
-            val name: String? = null,
-            val email: String? = null,
-            val role: UserRole? = null,
+            @SerializedName("accessToken") val accessToken: String? = null,
+            @SerializedName("refreshToken") val refreshToken: String? = null,
+            @SerializedName("expiresAtMillis") val expiresAtMillis: Long? = null,
+            @SerializedName("userId") val userId: String? = null,
+            @SerializedName("name") val name: String? = null,
+            @SerializedName("email") val email: String? = null,
+            @SerializedName("role") val role: String? = null,
         ) {
             fun toSession(): AuthSession =
                 AuthSession(
                     requireNotNull(accessToken),
                     requireNotNull(refreshToken),
                     requireNotNull(expiresAtMillis),
-                    UserProfile(requireNotNull(userId), requireNotNull(name), requireNotNull(email), requireNotNull(role)),
+                    UserProfile(
+                        requireNotNull(userId),
+                        requireNotNull(name),
+                        requireNotNull(email),
+                        UserRole.valueOf(requireNotNull(role)),
+                    ),
                 )
         }
     }

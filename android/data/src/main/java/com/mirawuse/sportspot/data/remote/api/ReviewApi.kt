@@ -59,11 +59,11 @@ internal interface ReviewApi {
 }
 
 internal class ReviewRow(
-    val id: String? = null,
+    @SerializedName("id") val id: String? = null,
     @SerializedName("user_id") val userId: String? = null,
     @SerializedName("spot_id") val spotId: String? = null,
-    val rating: Int? = null,
-    val text: String? = null,
-    val title: String? = null,
+    @SerializedName("rating") val rating: Int? = null,
+    @SerializedName("text") val text: String? = null,
+    @SerializedName("title") val title: String? = null,
     @SerializedName("created_at") val createdAt: String? = null,
 )

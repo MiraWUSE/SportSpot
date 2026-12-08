@@ -70,8 +70,8 @@ android {
         applicationId = "com.mirawuse.sportspot"
         minSdk = 24
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.9.1"
+        versionCode = 11
+        versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -90,7 +90,7 @@ android {
             isDebuggable = false
             signingConfig = signingConfigs.getByName("release")
             optimization {
-                enable = false
+                enable = true
             }
         }
     }
