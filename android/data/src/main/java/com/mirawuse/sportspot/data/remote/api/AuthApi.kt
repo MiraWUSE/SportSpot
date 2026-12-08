@@ -55,12 +55,12 @@ internal class AuthResponse(
 )
 
 internal class AuthUser(
-    val id: String? = null,
-    val email: String? = null,
+    @SerializedName("id") val id: String? = null,
+    @SerializedName("email") val email: String? = null,
 )
 
 internal class ProfileRow(
-    val id: String? = null,
-    val name: String? = null,
-    val role: String? = null,
+    @SerializedName("id") val id: String? = null,
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("role") val role: String? = null,
 )

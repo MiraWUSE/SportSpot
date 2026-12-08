@@ -41,37 +41,37 @@ internal interface ProposalApi {
 
 internal data class ProposalDecision(
     @SerializedName("proposal_id") val proposalId: String,
-    val decision: String,
-    val reason: String?,
+    @SerializedName("decision") val decision: String,
+    @SerializedName("reason") val reason: String?,
 )
 
 internal class ModerationResult(
     @SerializedName("proposal_id") val proposalId: String? = null,
-    val status: String? = null,
+    @SerializedName("status") val status: String? = null,
     @SerializedName("spot_id") val spotId: String? = null,
 )
 
 internal data class NewProposal(
-    val name: String,
+    @SerializedName("name") val name: String,
     @SerializedName("sport_type") val sportType: String,
-    val latitude: Double,
-    val longitude: Double,
-    val address: String?,
+    @SerializedName("latitude") val latitude: Double,
+    @SerializedName("longitude") val longitude: Double,
+    @SerializedName("address") val address: String?,
 )
 
 internal class ProposalRow(
-    val id: String? = null,
+    @SerializedName("id") val id: String? = null,
     @SerializedName("user_id") val userId: String? = null,
-    val name: String? = null,
+    @SerializedName("name") val name: String? = null,
     @SerializedName("sport_type") val sportType: String? = null,
-    val latitude: Double? = null,
-    val longitude: Double? = null,
-    val address: String? = null,
-    val surface: String? = null,
-    val lighting: Boolean? = null,
-    val equipment: String? = null,
-    val description: String? = null,
-    val status: String? = null,
+    @SerializedName("latitude") val latitude: Double? = null,
+    @SerializedName("longitude") val longitude: Double? = null,
+    @SerializedName("address") val address: String? = null,
+    @SerializedName("surface") val surface: String? = null,
+    @SerializedName("lighting") val lighting: Boolean? = null,
+    @SerializedName("equipment") val equipment: String? = null,
+    @SerializedName("description") val description: String? = null,
+    @SerializedName("status") val status: String? = null,
     @SerializedName("reject_reason") val rejectReason: String? = null,
     @SerializedName("created_at") val createdAt: String? = null,
 )

@@ -81,6 +81,35 @@ class EncryptedAccountFileTest {
     }
 
     @Test
+    fun readsSessionAndFavoritesWrittenByVersion091() {
+        val context = InstrumentationRegistry.getInstrumentation().context
+        val gson = NetworkClient.createGson()
+        val auth = EncryptedAccountFile(context, "sportspot-auth-v1")
+        val favorites = EncryptedAccountFile(context, "sportspot-favorites-v1")
+        try {
+            auth.write(
+                """
+                {"accessToken":"test-access","refreshToken":"test-refresh","expiresAtMillis":123000,
+                 "userId":"test-account","name":"Имя","email":"test@example.test","role":"MODERATOR"}
+                """.trimIndent().encodeToByteArray(),
+            )
+            favorites.write(
+                """
+                {"userId":"test-account","rows":[{"user_id":"test-account","spot_id":"osm:node:1"}]}
+                """.trimIndent().encodeToByteArray(),
+            )
+
+            val profile = UserProfile("test-account", "Имя", "test@example.test", UserRole.MODERATOR)
+            val expected = AuthSession("test-access", "test-refresh", 123_000L, profile)
+            assertSession(expected, KeystoreAuthSessionStore(context, gson).read())
+            assertEquals("osm:node:1", KeystoreFavoriteCache(context, gson).read(expected.profile.id)?.single()?.spotId)
+        } finally {
+            auth.clear()
+            favorites.clear()
+        }
+    }
+
+    @Test
     fun clearRevokesKeyEvenWhenTheBasePathCannotBeDeleted() {
         val context = InstrumentationRegistry.getInstrumentation().context
         val name = "blocked-account-file-test"

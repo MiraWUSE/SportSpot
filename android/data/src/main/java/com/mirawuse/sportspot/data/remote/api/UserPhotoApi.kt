@@ -57,10 +57,10 @@ internal interface UserPhotoApi {
 }
 
 internal class PhotoRow(
-    val id: String? = null,
+    @SerializedName("id") val id: String? = null,
     @SerializedName("owner_id") val ownerId: String? = null,
     @SerializedName("target_type") val targetType: String? = null,
     @SerializedName("target_id") val targetId: String? = null,
-    val status: String? = null,
+    @SerializedName("status") val status: String? = null,
     @SerializedName("rejection_reason") val rejectionReason: String? = null,
 )

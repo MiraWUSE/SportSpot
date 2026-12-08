@@ -1,8 +1,10 @@
-# Available on master after merge and after the owner configures the release environment.
-name: SportSpot - signed Release APK (master only)
+name: SportSpot - signed Release APK
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - v1.0
 
 permissions:
   contents: read
@@ -10,7 +12,9 @@ permissions:
 jobs:
   build-release:
     name: Build and verify signed Release APK
-    if: github.ref == 'refs/heads/master'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') ||
+      (github.event_name == 'push' && github.ref == 'refs/tags/v1.0')
     runs-on: ubuntu-latest
     environment: release
 
@@ -80,7 +84,7 @@ jobs:
             exit 1
           fi
 
-      - name: Verify signature and APK metadata
+      - name: Verify R8 output, signature and APK metadata
         run: |
           fail() {
             echo "::error::$1"
@@ -89,6 +93,9 @@ jobs:
 
           apk="app/build/outputs/apk/release/app-release.apk"
           [[ -s "$apk" ]] || fail "Signed Release APK is missing or empty."
+          mapping="app/build/outputs/mapping/release/mapping.txt"
+          [[ -s "$mapping" ]] && grep -q '^# compiler: R8' "$mapping" ||
+            fail "The release R8 mapping file is missing or does not identify R8."
 
           sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           [[ -n "$sdk_root" && -d "$sdk_root/build-tools" ]] || fail "Android SDK Build Tools directory is missing."
@@ -119,6 +126,10 @@ jobs:
           fingerprint="$(sed -En "s/^$certificate SHA-256 digest:[[:space:]]*([[:xdigit:]]{64})[[:space:]]*$/\2/p" <<< "$signing")"
           [[ "$fingerprint" =~ ^[0-9a-fA-F]{64}$ ]] ||
             fail "Could not read a unique SHA-256 signer certificate digest from apksigner."
+          # Public certificate fingerprint from the published SportSpot-v0.9.1.apk.
+          expected_fingerprint='7e618cbeb5806f894e0dd2a55971c74ddb2f1d1bda3ecf76dd38c036023877a9'
+          [[ "${fingerprint,,}" == "$expected_fingerprint" ]] ||
+            fail "Signer certificate does not match the published SportSpot v0.9.1 APK."
 
           if ! badging="$("$tools/aapt2" dump badging "$apk")"; then
             fail "aapt2 could not read Release APK metadata."
@@ -129,15 +140,15 @@ jobs:
             fail "Could not read a unique package declaration from aapt2."
           grep -Eq "[[:space:]]name='com[.]mirawuse[.]sportspot'([[:space:]]|$)" <<< "$package" ||
             fail "Unexpected Release APK application ID. Expected com.mirawuse.sportspot."
-          grep -Eq "[[:space:]]versionCode='10'([[:space:]]|$)" <<< "$package" ||
-            fail "Unexpected Release APK versionCode. Expected 10."
-          grep -Eq "[[:space:]]versionName='0[.]9[.]1'([[:space:]]|$)" <<< "$package" ||
-            fail "Unexpected Release APK versionName. Expected 0.9.1."
+          grep -Eq "[[:space:]]versionCode='11'([[:space:]]|$)" <<< "$package" ||
+            fail "Unexpected Release APK versionCode. Expected 11."
+          grep -Eq "[[:space:]]versionName='1[.]0'([[:space:]]|$)" <<< "$package" ||
+            fail "Unexpected Release APK versionName. Expected 1.0."
           if grep -Eq '^application-debuggable([[:space:]]|$)' <<< "$badging"; then
             fail "Release APK is debuggable."
           fi
 
-          echo "Verified com.mirawuse.sportspot 0.9.1 (10) with APK Signature Scheme v2"
+          echo "Verified R8 and com.mirawuse.sportspot 1.0 (11) with APK Signature Scheme v2"
           echo "Signing certificate SHA-256: $fingerprint" | tee -a "$GITHUB_STEP_SUMMARY" ||
             fail "Could not write the public certificate fingerprint to the job summary."
 
@@ -145,17 +156,17 @@ jobs:
         run: |
           output="app/build/release-artifact"
           mkdir -p "$output"
-          cp app/build/outputs/apk/release/app-release.apk "$output/SportSpot-v0.9.1.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$output/SportSpot-v1.0.apk"
           cd "$output"
-          sha256sum SportSpot-v0.9.1.apk > SHA256SUMS.txt
+          sha256sum SportSpot-v1.0.apk > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
 
       - name: Upload verified APK and checksum
         uses: actions/upload-artifact@v7
         with:
-          name: sportspot-v0.9-mvp-release-apk
+          name: sportspot-v1.0-release-apk
           path: |
-            android/app/build/release-artifact/SportSpot-v0.9.1.apk
+            android/app/build/release-artifact/SportSpot-v1.0.apk
             android/app/build/release-artifact/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
