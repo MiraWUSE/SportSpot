@@ -63,13 +63,11 @@
 
 ## Установка APK
 
-Для установки нужен **Android 7.0 или новее**. Последний опубликованный APK — **0.9.1**, в исходном коде подготовлена версия **1.0**. [Скачать 0.9.1](https://github.com/MiraWUSE/SportSpot/releases/tag/v0.9.1) · [Все версии в GitHub Releases](https://github.com/MiraWUSE/SportSpot/releases)
+Для установки нужен **Android 7.0 или новее**. Последняя опубликованная версия — **SportSpot 1.0**. [Скачать SportSpot-v1.0.apk](https://github.com/MiraWUSE/SportSpot/releases/download/v1.0/SportSpot-v1.0.apk) · [Релиз 1.0](https://github.com/MiraWUSE/SportSpot/releases/tag/v1.0) · [Все версии в GitHub Releases](https://github.com/MiraWUSE/SportSpot/releases)
 
-1. В разделе **Assets** выбранного релиза скачайте APK и файл `SHA256SUMS.txt`.
-2. В PowerShell из папки загрузки выполните `Get-FileHash .\SportSpot-v0.9.1.apk -Algorithm SHA256` и сравните результат с суммой из файла. Для версии 1.0 используйте имя `SportSpot-v1.0.apk`.
+1. Скачайте APK и файл [SHA256SUMS.txt](https://github.com/MiraWUSE/SportSpot/releases/download/v1.0/SHA256SUMS.txt).
+2. В PowerShell из папки загрузки выполните `Get-FileHash .\SportSpot-v1.0.apk -Algorithm SHA256` и сравните результат с суммой из файла `SHA256SUMS.txt`.
 3. Откройте скачанный APK на телефоне. Если Android запросит разрешение на установку из выбранного источника, выдайте его для этой установки.
-
-Ссылка и QR-код для версии 1.0 заработают после публикации APK. [Ссылка на APK 1.0](https://github.com/MiraWUSE/SportSpot/releases/download/v1.0/SportSpot-v1.0.apk)
 
 [<img src="docs/release/SportSpot-v1.0-qr.png" alt="QR-код для скачивания SportSpot 1.0" width="156">](https://github.com/MiraWUSE/SportSpot/releases/download/v1.0/SportSpot-v1.0.apk)
 
@@ -134,7 +132,7 @@ GitHub Actions проверяет стиль кода, запускает Androi
 - **Этап 3 (8–11)** — серверная часть на Supabase, интеграция с Overpass, описание API и серверные тесты.
 - **Этап 4 (12–24)** — разработка Android-приложения.
 - **Этап 5 (25–27)** — ручное тестирование, модульные тесты с измерением покрытия и тесты интерфейса.
-- **Этап 6 (28–30)** — релиз и защита. Подготовлены версия 1.0 и сборка подписанного APK. Публикация 1.0, отчёт и защита относятся к оставшейся части этапа.
+- **Этап 6 (28–30)** — релиз и защита. Версия 1.0 опубликована. Все автоматические проверки прошли успешно. Проверка чистой установки на телефоне ждёт подтверждения. [Android CI](https://github.com/MiraWUSE/SportSpot/actions/runs/48532073455) · [Серверные тесты](https://github.com/MiraWUSE/SportSpot/actions/runs/48532073331) · [Подписанная сборка](https://github.com/MiraWUSE/SportSpot/actions/runs/48532388473)
 
 ## Макет дизайна Figma
 
